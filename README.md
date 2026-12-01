@@ -5,7 +5,9 @@
 
 Static catalog + package presets + scope estimator + book-a-scope lead flow (Robert Schneider / T3kNo-Logic).
 
-Hosted as its own full-bleed section on the Enchanted Bonsai Bazaar Hydrogen storefront — **not** wired into Shopify checkout. **Not** Bonsai OS Hub, **not** a live CRM.
+**Sales stack:** this desk + one agent ([`docs/SALES_STACK.md`](docs/SALES_STACK.md)). Voice: [`docs/SOLUTIONS_VOICE.md`](docs/SOLUTIONS_VOICE.md). Agent: `docker-income-automation/solutions-sales/`.
+
+Hosted as its own full-bleed section on the Enchanted Bonsai Bazaar Hydrogen storefront — **not** wired into Shopify checkout. **Not** Bonsai OS Hub. Operator CRM lives under `/solutions/crm/`.
 
 Repo: https://github.com/T3knoLogic/t3kno-logic-solutions
 

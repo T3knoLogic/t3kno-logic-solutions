@@ -31,6 +31,28 @@ window.T3KNO_CONFIG = Object.assign(
 
     /** Plausible analytics domain (e.g. "solutions.t3kno-logic.xyz"). Empty = off. */
     PLAUSIBLE_DOMAIN: '',
+
+    /**
+     * Black Friday 2026 — executive onboarding (Nov 23–30).
+     * Update SLOTS_REMAINING when a slot is paid; set ENABLED false after Cyber Monday.
+     */
+    /**
+     * Black Friday 2026 — ended Cyber Monday. Keep false for evergreen sales.
+     * Capacity note is separate (ONBOARDING_CAPACITY_NOTE).
+     */
+    BLACK_FRIDAY_2026: {
+      ENABLED: false,
+      START_ISO: '2026-11-23T00:00:00',
+      END_ISO: '2026-11-30T23:59:59',
+      SLOTS_TOTAL: 5,
+      SLOTS_REMAINING: 0,
+      SETUP_FEE_USD: 0,
+      TURNKEY_DISCOUNT_USD: 100,
+      MANAGED_CARE_MONTHS: 3,
+    },
+
+    /** Soft capacity line under hero (empty = hide). Keep honest. */
+    ONBOARDING_CAPACITY_NOTE: 'Limited onboarding capacity this month — discovery locks your kickoff slot.',
   },
   window.T3KNO_CONFIG || {}
 );

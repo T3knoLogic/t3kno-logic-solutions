@@ -9,6 +9,7 @@
   }
 
   const CART_STORAGE_KEY = 't3kno_solutions_estimator_cart';
+  const THEME_STORAGE_KEY = 't3kno_solutions_theme';
   const SERVICES = () => (window.T3KNO_SOLUTIONS && window.T3KNO_SOLUTIONS.SERVICES) || [];
   const CATEGORIES = () => (window.T3KNO_SOLUTIONS && window.T3KNO_SOLUTIONS.CATEGORIES) || [];
   const PACKAGES = () => (window.T3KNO_SOLUTIONS && window.T3KNO_SOLUTIONS.PACKAGES) || [];
@@ -20,13 +21,29 @@
   ];
 
   let currentTab = 'catalog';
-  let currentCategory = 'all';
+  let currentCategory = 'web';
   let activePackage = null;
   let cart = new Set();
   let bookStep = 1;
   let pendingServices = [];
   let selectedSlot = '09:00 UTC';
   let lastBriefSent = false;
+  /** @type {'care'|'turnkey'|null} */
+  let blackFridayPath = null;
+
+  function bfCampaign() {
+    return cfg().BLACK_FRIDAY_2026 || null;
+  }
+
+  function isBlackFridayActive() {
+    const c = bfCampaign();
+    if (!c || c.ENABLED === false) return false;
+    const now = Date.now();
+    const start = Date.parse(c.START_ISO || '');
+    const end = Date.parse(c.END_ISO || '');
+    if (Number.isNaN(start) || Number.isNaN(end)) return false;
+    return now >= start && now <= end;
+  }
 
   function contactEmail() {
     return cfg().CONTACT_EMAIL || 't3k@t3kno-logic.xyz';
@@ -120,7 +137,16 @@
       if (panel.id === 'tab-ops') panel.hidden = !opsEnabled() || !match;
     });
     document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.tab === tabId);
+      const tabActive = tabId === 'catalog'
+        ? btn.dataset.tab === 'catalog' && currentCategory === 'all'
+        : btn.dataset.tab === tabId;
+      btn.classList.toggle('is-active', tabActive);
+    });
+    document.querySelectorAll('.nav-btn[data-filter-cat]').forEach((btn) => {
+      btn.classList.toggle(
+        'is-active',
+        tabId === 'catalog' && btn.dataset.filterCat === currentCategory
+      );
     });
     if (tabId === 'estimator') {
       renderPackages();
@@ -135,6 +161,11 @@
     document.getElementById('mobile-nav')?.classList.toggle('is-open');
   }
 
+  function catLabel(id) {
+    const found = CATEGORIES().find((c) => c.id === id);
+    return found ? found.label : id;
+  }
+
   function renderPackages() {
     const hosts = [
       document.getElementById('package-bar'),
@@ -145,11 +176,12 @@
       .map((pkg) => {
         const total = packagePrice(pkg);
         const active = activePackage === pkg.id ? ' is-active' : '';
+        const highlight = pkg.highlight ? ' is-highlight' : '';
         return `
-        <button type="button" class="pkg-card${active}" data-package="${pkg.id}">
+        <button type="button" class="pkg-card${active}${highlight}" data-package="${pkg.id}">
           <strong>${escapeHtml(pkg.name)}</strong>
           <div class="pkg-blurb">${escapeHtml(pkg.blurb)}</div>
-          <div class="pkg-meta">${pkg.serviceIds.length} modules · from ${money(total)}</div>
+          <div class="pkg-meta">${pkg.serviceIds.length} services · from ${money(total)}</div>
         </button>`;
       })
       .join('');
@@ -174,6 +206,17 @@
     switchTab('estimator');
   }
 
+  function filterToCategory(catId) {
+    currentCategory = catId || 'all';
+    switchTab('catalog');
+    renderCategoryButtons();
+    renderCatalog();
+    track('CategoryFilter', { cat: currentCategory, source: 'path' });
+    const toolbar = document.querySelector('#tab-catalog .toolbar') || document.getElementById('catalog-grid');
+    toolbar?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('mobile-nav')?.classList.remove('is-open');
+  }
+
   function renderCategoryButtons() {
     const host = document.getElementById('cat-filters');
     if (!host) return;
@@ -182,7 +225,8 @@
       .map((c) => {
         const count =
           c.id === 'all' ? total : SERVICES().filter((s) => s.cat === c.id).length;
-        const label = c.id === 'all' ? `All (${count})` : c.label;
+        const label =
+          c.id === 'all' ? `${c.label} (${count})` : `${c.label} (${count})`;
         return `<button type="button" class="cat-btn${
           currentCategory === c.id ? ' is-active' : ''
         }" data-cat="${c.id}">${escapeHtml(label)}</button>`;
@@ -202,6 +246,43 @@
       .join('')}</div>`;
   }
 
+  function serviceCardHtml(s, index) {
+    const inCart = cart.has(s.id);
+    const badges = [
+      s.featured ? '<span class="featured-pill">Popular</span>' : '',
+      s.auto ? '<span class="badge-auto">Faster turnaround</span>' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const plain = s.summary || s.desc;
+    const tech =
+      s.summary && s.desc && s.desc !== s.summary
+        ? `<p class="service-tech">${escapeHtml(s.desc)}</p>`
+        : '';
+    return `
+      <article class="service-card${s.featured ? ' is-featured' : ''}" style="--i:${index}">
+        ${badges}
+        <div>
+          <div class="service-cat">${escapeHtml(catLabel(s.cat))}</div>
+          <h3 class="service-title">${escapeHtml(s.title)}</h3>
+          <p class="service-desc">${escapeHtml(plain)}</p>
+          ${tech}
+          ${relatedHtml(s)}
+        </div>
+        <div class="service-foot">
+          <div>
+            <span class="price-label">From</span>
+            <span class="price">${money(s.price)}</span>
+            <div class="price-label" style="margin-top:0.2rem">${escapeHtml(s.time)}</div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="icon-btn${inCart ? ' is-on' : ''}" data-toggle-cart="${s.id}" title="Add to scope builder" aria-label="Toggle scope builder">+</button>
+            <button type="button" class="btn btn-primary" data-book="${s.id}">Book</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
   function renderCatalog() {
     const grid = document.getElementById('catalog-grid');
     const searchEl = document.getElementById('service-search');
@@ -211,59 +292,84 @@
     const q = (searchEl && searchEl.value.trim().toLowerCase()) || '';
     const autoOnly = autoEl && autoEl.checked;
 
-    const filtered = SERVICES().filter((s) => {
+    let filtered = SERVICES().filter((s) => {
+      if (s.proposed) return false; // SOW/ops drafts — not public cold-call menu
       const matchCat = currentCategory === 'all' || s.cat === currentCategory;
-      const matchSearch =
-        !q ||
-        s.title.toLowerCase().includes(q) ||
-        s.desc.toLowerCase().includes(q);
+      const hay = [s.title, s.summary || '', s.desc, catLabel(s.cat)].join(' ').toLowerCase();
+      const matchSearch = !q || hay.includes(q);
       return matchCat && matchSearch && (autoOnly ? s.auto : true);
+    });
+
+    filtered = filtered.slice().sort((a, b) => {
+      if (currentCategory === 'all' || currentCategory === 'web') {
+        const af = a.featured ? 1 : 0;
+        const bf = b.featured ? 1 : 0;
+        if (bf !== af) return bf - af;
+        if (a.cat === 'web' && b.cat !== 'web') return -1;
+        if (b.cat === 'web' && a.cat !== 'web') return 1;
+      }
+      return 0;
     });
 
     const metaCount = document.getElementById('meta-showing');
     if (metaCount) metaCount.textContent = String(filtered.length);
 
+    const introEl = document.getElementById('catalog-lane-intro');
+    if (introEl) {
+      const cat = CATEGORIES().find((c) => c.id === currentCategory);
+      introEl.textContent = (cat && cat.intro) || '';
+      introEl.hidden = !introEl.textContent;
+    }
+
     if (!filtered.length) {
+      grid.className = 'catalog-grid';
       grid.innerHTML = `
         <div class="empty-state panel">
-          <p>No modules match these filters.</p>
+          <p>No services match these filters.</p>
           <button type="button" class="btn btn-ghost" id="reset-filters" style="margin-top:0.75rem">Reset filters</button>
         </div>`;
       document.getElementById('reset-filters')?.addEventListener('click', () => {
         if (searchEl) searchEl.value = '';
         if (autoEl) autoEl.checked = false;
-        currentCategory = 'all';
+        currentCategory = 'web';
         renderCategoryButtons();
         renderCatalog();
       });
       return;
     }
 
-    grid.innerHTML = filtered
-      .map((s) => {
-        const inCart = cart.has(s.id);
-        return `
-        <article class="service-card">
-          ${s.auto ? '<span class="badge-auto">Auto-pilot ready</span>' : ''}
-          <div>
-            <div class="service-cat">Module // ${escapeHtml(s.cat)}</div>
-            <h3 class="service-title">${escapeHtml(s.title)}</h3>
-            <p class="service-desc">${escapeHtml(s.desc)}</p>
-            ${relatedHtml(s)}
-          </div>
-          <div class="service-foot">
-            <div>
-              <span class="price-label">From</span>
-              <span class="price">${money(s.price)}</span>
-            </div>
-            <div class="card-actions">
-              <button type="button" class="icon-btn${inCart ? ' is-on' : ''}" data-toggle-cart="${s.id}" title="Add to scope estimator" aria-label="Toggle estimator">+</button>
-              <button type="button" class="btn btn-primary" data-book="${s.id}">Book</button>
-            </div>
-          </div>
-        </article>`;
-      })
-      .join('');
+    const groupAll = currentCategory === 'all' && !q;
+
+    if (groupAll) {
+      grid.className = 'catalog-groups';
+      const order = CATEGORIES()
+        .filter((c) => c.id !== 'all')
+        .map((c) => c.id);
+      let cardIndex = 0;
+      grid.innerHTML = order
+        .map((catId) => {
+          const items = filtered.filter((s) => s.cat === catId);
+          if (!items.length) return '';
+          const cat = CATEGORIES().find((c) => c.id === catId) || { label: catId, intro: '' };
+          const cards = items.map((s) => serviceCardHtml(s, cardIndex++)).join('');
+          return `
+            <section class="catalog-group" id="lane-${escapeHtml(catId)}" aria-labelledby="lane-title-${escapeHtml(catId)}">
+              <header class="catalog-group-head">
+                <div>
+                  <h2 class="catalog-group-title" id="lane-title-${escapeHtml(catId)}">${escapeHtml(cat.label)}</h2>
+                  ${cat.intro ? `<p class="catalog-group-intro">${escapeHtml(cat.intro)}</p>` : ''}
+                </div>
+                <button type="button" class="btn btn-ghost" data-filter-cat="${escapeHtml(catId)}">View lane only</button>
+              </header>
+              <div class="catalog-grid">${cards}</div>
+            </section>`;
+        })
+        .join('');
+      return;
+    }
+
+    grid.className = 'catalog-grid';
+    grid.innerHTML = filtered.map((s, i) => serviceCardHtml(s, i)).join('');
   }
 
   function toggleCart(id) {
@@ -327,7 +433,7 @@
     if (!selected.length) {
       if (cartHost) {
         cartHost.innerHTML =
-          '<div class="cart-empty">No modules selected. Use a package or check boxes.</div>';
+          '<div class="cart-empty">No services selected. Use a package or check boxes.</div>';
       }
       if (totalEl) totalEl.textContent = '$0';
       if (timeEl) timeEl.textContent = '—';
@@ -357,6 +463,81 @@
     if (totalEl) totalEl.textContent = money(total);
     if (timeEl) timeEl.textContent = `Est. ${maxLeadDays(selected)} business days`;
     if (proceed) proceed.disabled = false;
+  }
+
+  function prefillBlackFridayCare() {
+    blackFridayPath = 'care';
+    cart = new Set(['web-6', 'web-7', 'ecom-5']);
+    saveCart();
+    activePackage = null;
+    const notes = document.getElementById('ob-notes');
+    if (notes && !notes.value.trim()) {
+      notes.value =
+        'Black Friday Path A: $0 setup on domain/go-live + forms + 3 months Managed Web & Email Care. Confirm pass-through exclusions in SOW.';
+    }
+    renderCatalog();
+    renderEstimator();
+    updateCartBadge();
+    openBookModal(selectedServices());
+  }
+
+  function prefillBlackFridayTurnkey() {
+    blackFridayPath = 'turnkey';
+    cart = new Set();
+    saveCart();
+    activePackage = null;
+    const notes = document.getElementById('ob-notes');
+    if (notes) {
+      notes.value =
+        'Black Friday Path B: $100 off one-time turnkey build (ICP / Shopify / agents). List must-ship deliverables for SOW.';
+    }
+    renderCatalog();
+    renderEstimator();
+    updateCartBadge();
+    const starter =
+      SERVICES().find((s) => s.id === 'web3-1') ||
+      SERVICES().find((s) => s.id === 'web-4') ||
+      SERVICES()[0];
+    openBookModal(starter ? [starter] : null);
+  }
+
+  function initExecutivePromo() {
+    const band = document.getElementById('exec-promo');
+    const faq = document.getElementById('exec-faq');
+    if (!isBlackFridayActive()) {
+      band?.setAttribute('hidden', '');
+      faq?.setAttribute('hidden', '');
+      return;
+    }
+    band?.removeAttribute('hidden');
+    faq?.removeAttribute('hidden');
+    const c = bfCampaign();
+    const slotsEl = document.getElementById('exec-promo-slots');
+    if (slotsEl && c) slotsEl.textContent = String(c.SLOTS_REMAINING ?? c.SLOTS_TOTAL ?? 5);
+    const heroStatus = document.querySelector('.hero-status');
+    if (heroStatus) {
+      heroStatus.innerHTML =
+        '<span class="status-pip"></span> Black Friday — executive onboarding · Cyber Monday cutoff';
+    }
+    document.getElementById('exec-promo-care')?.addEventListener('click', () => {
+      prefillBlackFridayCare();
+      track('BlackFridayPathA');
+    });
+    document.getElementById('exec-promo-turnkey')?.addEventListener('click', () => {
+      prefillBlackFridayTurnkey();
+      track('BlackFridayPathB');
+    });
+    document.getElementById('exec-promo-faq')?.addEventListener('click', () => {
+      faq?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (faq && !faq.open) faq.open = true;
+    });
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) {
+      desc.setAttribute(
+        'content',
+        'Black Friday executive onboarding (5 slots, through Nov 30): $0 setup with Managed Web & Email Care, or $100 off turnkey builds. T3kNo-Logic Solutions.'
+      );
+    }
   }
 
   function openBookModal(services) {
@@ -479,7 +660,7 @@
       `Preferred kickoff: ${date} @ ${selectedSlot}`,
       cal ? `Calendly: ${cal}` : '',
       '',
-      'Selected modules:',
+      'Selected services:',
       ...pendingServices.map((s) => `  - ${s.title} (${s.time}) — ${money(s.price)}`),
       '',
       `Estimated total: ${money(total)}`,
@@ -488,6 +669,16 @@
       'Notes:',
       notes,
       '',
+      blackFridayPath && isBlackFridayActive()
+        ? [
+            'Black Friday 2026 executive allocation:',
+            blackFridayPath === 'care'
+              ? `Path A — $0 setup labor with ${bfCampaign().MANAGED_CARE_MONTHS || 3} mo Managed Web & Email Care (pass-through vendor costs excluded).`
+              : `Path B — $${bfCampaign().TURNKEY_DISCOUNT_USD || 100} off one-time turnkey SOW (applied on signed invoice).`,
+            `Slots: ${bfCampaign().SLOTS_REMAINING ?? '?'}/${bfCampaign().SLOTS_TOTAL ?? 5} remaining before Nov 30 cutoff.`,
+            '',
+          ].join('\n')
+        : '',
       '— Generated by T3kNo-Logic Solutions sales desk (estimate only; not an invoice).',
     ]
       .filter((line) => line !== '')
@@ -613,6 +804,42 @@
     }
     e.preventDefault();
     showToast('Stripe checkout is temporarily unavailable — email t3k@t3kno-logic.xyz or try again shortly.');
+  }
+
+  /** Primary sales CTA — open Stripe discovery without requiring the book modal first. */
+  function startDiscoveryCheckout(source) {
+    track('DiscoveryCtaClick', { source: source || 'unknown' });
+    const url = buildStripeDepositUrl();
+    if (!url) {
+      showToast('Checkout unavailable — email t3k@t3kno-logic.xyz');
+      return;
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function initCapacityNote() {
+    const note = String(cfg().ONBOARDING_CAPACITY_NOTE || '').trim();
+    const el = document.getElementById('hero-capacity');
+    if (!el || !note) return;
+    el.hidden = false;
+    el.textContent = note;
+  }
+
+  function initStickySalesBar() {
+    const bar = document.getElementById('sticky-sales-bar');
+    if (!bar) return;
+    const hero = document.querySelector('.hero');
+    const sync = () => {
+      const show = hero ? window.scrollY > Math.max(280, hero.offsetHeight * 0.55) : window.scrollY > 420;
+      bar.hidden = !show;
+      document.body.classList.toggle('has-sticky-sales', show);
+    };
+    window.addEventListener('scroll', sync, { passive: true });
+    sync();
+  }
+
+  function scrollToPackages() {
+    document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function handleStripeReturnQuery() {
@@ -787,6 +1014,18 @@
   }
 
   function onClick(e) {
+    const applyPkg = e.target.closest('[data-apply-pkg]');
+    if (applyPkg && applyPkg.dataset.applyPkg) {
+      applyPackage(applyPkg.dataset.applyPkg);
+      return;
+    }
+
+    const filterCat = e.target.closest('[data-filter-cat]');
+    if (filterCat && filterCat.dataset.filterCat) {
+      filterToCategory(filterCat.dataset.filterCat);
+      return;
+    }
+
     const pkg = e.target.closest('[data-package]');
     if (pkg) {
       applyPackage(pkg.dataset.package);
@@ -796,7 +1035,12 @@
     const t = e.target.closest('[data-tab]');
     if (t && t.dataset.tab) {
       e.preventDefault();
+      if (t.dataset.tab === 'catalog') currentCategory = 'all';
       switchTab(t.dataset.tab);
+      if (t.dataset.tab === 'catalog') {
+        renderCategoryButtons();
+        renderCatalog();
+      }
       return;
     }
 
@@ -806,6 +1050,12 @@
       track('CategoryFilter', { cat: currentCategory });
       renderCategoryButtons();
       renderCatalog();
+      document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.tab === 'catalog' && currentCategory === 'all');
+      });
+      document.querySelectorAll('.nav-btn[data-filter-cat]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.filterCat === currentCategory);
+      });
       return;
     }
 
@@ -875,10 +1125,44 @@
     }
   }
 
+  function getTheme() {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'light' || attr === 'dark') return attr;
+    try {
+      const stored = localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === 'light' || stored === 'dark') return stored;
+    } catch (_) {}
+    return 'dark';
+  }
+
+  function syncThemeToggle(theme) {
+    const btn = document.getElementById('theme-toggle');
+    if (!btn) return;
+    const next = theme === 'dark' ? 'light' : 'dark';
+    btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+    btn.setAttribute('title', 'Switch to ' + next + ' mode');
+    btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
+  }
+
+  function applyTheme(theme, opts) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch (_) {}
+    syncThemeToggle(next);
+    if (!opts || !opts.silent) track('ThemeToggle', { theme: next });
+  }
+
+  function toggleTheme() {
+    applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+  }
+
   async function init() {
     await loadLocalConfig();
     injectPlausible();
     wireContactUi();
+    applyTheme(getTheme(), { silent: true });
     loadCart();
     updateCartBadge();
 
@@ -898,13 +1182,34 @@
     document.getElementById('service-search')?.addEventListener('input', () => renderCatalog());
     document.getElementById('autopilot-toggle')?.addEventListener('change', () => renderCatalog());
     document.getElementById('menu-toggle')?.addEventListener('click', toggleMobileNav);
+    document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
 
-    document.getElementById('brand-btn')?.addEventListener('click', () => switchTab('catalog'));
-    document.getElementById('cta-catalog')?.addEventListener('click', () => switchTab('catalog'));
-    document.getElementById('cta-estimator')?.addEventListener('click', () => switchTab('estimator'));
-    document.getElementById('cta-book')?.addEventListener('click', () => {
-      openBookModal(cart.size ? selectedServices() : null);
+    document.getElementById('brand-btn')?.addEventListener('click', () => {
+      currentCategory = 'all';
+      switchTab('catalog');
+      renderCategoryButtons();
+      renderCatalog();
     });
+    document.getElementById('cta-catalog')?.addEventListener('click', () => {
+      currentCategory = 'all';
+      switchTab('catalog');
+      renderCategoryButtons();
+      renderCatalog();
+      document.getElementById('catalog-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    document.getElementById('cta-estimator')?.addEventListener('click', () => switchTab('estimator'));
+    const openBook = () => openBookModal(cart.size ? selectedServices() : null);
+    document.getElementById('cta-book')?.addEventListener('click', openBook);
+    document.getElementById('cta-book-hero')?.addEventListener('click', openBook);
+    document.getElementById('cta-discovery')?.addEventListener('click', () => startDiscoveryCheckout('header'));
+    document.getElementById('cta-discovery-mobile')?.addEventListener('click', () => startDiscoveryCheckout('mobile'));
+    document.getElementById('cta-discovery-hero')?.addEventListener('click', () => startDiscoveryCheckout('hero'));
+    document.getElementById('cta-discovery-packages')?.addEventListener('click', () => startDiscoveryCheckout('packages'));
+    document.getElementById('cta-discovery-sticky')?.addEventListener('click', () => startDiscoveryCheckout('sticky'));
+    document.querySelectorAll('[data-scroll="packages"]').forEach((el) => {
+      el.addEventListener('click', scrollToPackages);
+    });
+    document.getElementById('path-websites')?.addEventListener('click', () => filterToCategory('web'));
 
     document.getElementById('clear-cart')?.addEventListener('click', clearCart);
     document.getElementById('btn-estimator-proceed')?.addEventListener('click', () => {
@@ -936,6 +1241,9 @@
     });
 
     handleStripeReturnQuery();
+    initExecutivePromo();
+    initCapacityNote();
+    initStickySalesBar();
 
     if (opsEnabled() && location.hash === '#ops') switchTab('ops');
     else switchTab('catalog');
