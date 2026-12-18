@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Project onboarding — T3kNo-Logic Solutions</title>
+  <link rel="icon" type="image/jpeg" href="../assets/brand-mark.jpg" />
+  <link rel="preconnect" href="https://fonts.bunny.net" />
+  <link href="https://fonts.bunny.net/css?family=outfit:400,500,600,700|ibm-plex-mono:400,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css" />
+  <link rel="stylesheet" href="crm.css" />
+  <link rel="stylesheet" href="onboard.css" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('t3kno_solutions_theme');
+        if (t !== 'light' && t !== 'dark') t = 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+</head>
+<body class="bridge desk crm-app onboard-page">
+  <div class="fx-root" aria-hidden="true">
+    <div class="fx-base"></div>
+    <img class="fx-atmosphere" src="../assets/hero-atmosphere.jpg" alt="" width="1600" height="900" decoding="async" />
+    <div class="fx-mesh"></div>
+    <div class="fx-noise"></div>
+    <div class="fx-vignette"></div>
+  </div>
+
+  <main class="wrap onboard-main">
+    <section class="panel onboard-card" id="onboard-card">
+      <p class="section-kicker">Client onboarding</p>
+      <h1 id="onboard-title">Project questionnaire</h1>
+      <p class="onboard-lead" id="onboard-lead">Loading your secure form…</p>
+      <div class="onboard-progress" id="onboard-progress" hidden>
+        <div class="onboard-progress-track"><div id="onboard-progress-bar"></div></div>
+        <span id="onboard-progress-label">0%</span>
+      </div>
+      <p class="crm-auth-hint" id="onboard-error"></p>
+      <form id="onboard-form" hidden>
+        <div class="form-grid two">
+          <div><label for="f-businessName">Business name *</label><input id="f-businessName" name="businessName" required /></div>
+          <div><label for="f-contactName">Your name *</label><input id="f-contactName" name="contactName" required /></div>
+          <div><label for="f-email">Email *</label><input id="f-email" name="email" type="email" required /></div>
+          <div><label for="f-phone">Phone</label><input id="f-phone" name="phone" type="tel" /></div>
+        </div>
+        <div style="margin-top:0.85rem"><label for="f-whatBusinessDoes">What the business does *</label><textarea id="f-whatBusinessDoes" name="whatBusinessDoes" rows="3" required></textarea></div>
+        <div style="margin-top:0.85rem"><label for="f-goals">Website goals &amp; desired functionality *</label><textarea id="f-goals" name="goals" rows="3" required></textarea></div>
+        <div class="form-grid two" style="margin-top:0.85rem">
+          <div><label for="f-brandingNotes">Branding notes</label><textarea id="f-brandingNotes" name="brandingNotes" rows="2"></textarea></div>
+          <div><label for="f-logoNotes">Logo</label><textarea id="f-logoNotes" name="logoNotes" rows="2" placeholder="Have files? Describe or note Dropbox/Drive link"></textarea></div>
+          <div><label for="f-colors">Colors</label><input id="f-colors" name="colors" placeholder="#0d9488, charcoal…" /></div>
+          <div><label for="f-imagesNotes">Images / media</label><input id="f-imagesNotes" name="imagesNotes" /></div>
+        </div>
+        <div style="margin-top:0.85rem"><label for="f-exampleSites">Example websites you like</label><textarea id="f-exampleSites" name="exampleSites" rows="2"></textarea></div>
+        <div style="margin-top:0.85rem"><label for="f-domainHosting">Domain &amp; hosting</label><textarea id="f-domainHosting" name="domainHosting" rows="2" placeholder="Domain registrar, DNS access, hosting preference"></textarea></div>
+        <div style="margin-top:0.85rem"><label for="f-socialLinks">Social media links</label><textarea id="f-socialLinks" name="socialLinks" rows="2"></textarea></div>
+        <div style="margin-top:0.85rem"><label for="f-contentNeeds">Content &amp; copywriting needs</label><textarea id="f-contentNeeds" name="contentNeeds" rows="2"></textarea></div>
+        <div class="form-grid two" style="margin-top:0.85rem">
+          <div><label for="f-launchDate">Desired launch date</label><input id="f-launchDate" name="launchDate" type="text" placeholder="YYYY-MM-DD or approx" /></div>
+          <div><label for="f-decisionMaker">Main decision-maker / approvals *</label><input id="f-decisionMaker" name="decisionMaker" required /></div>
+        </div>
+        <div class="hero-ctas" style="margin-top:1.25rem">
+          <button type="button" class="btn" id="btn-save-draft">Save draft</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit">Submit questionnaire</button>
+        </div>
+      </form>
+      <div id="onboard-done" hidden>
+        <p class="onboard-done-copy">Thanks — your answers are in. We’ll review and schedule kickoff next.</p>
+      </div>
+    </section>
+  </main>
+  <script src="onboard.js"></script>
+</body>
+</html>
