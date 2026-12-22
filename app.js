@@ -606,7 +606,7 @@
       calLink.href = calUrl;
       if (copy) {
         copy.textContent =
-          'Book a kickoff on Calendly (new tab), then send the brief below. Optional discovery retainer appears after send.';
+          'Book a free 15-minute discovery call on Calendly (new tab), then send the brief below. The $250 strategy consultation link appears after send.';
       }
       if (fallback) fallback.style.opacity = '0.85';
     } else if (calBlock) {
@@ -846,10 +846,10 @@
     const q = new URLSearchParams(location.search).get('stripe');
     if (!q) return;
     if (q === 'retainer_success') {
-      showToast('Discovery retainer paid — thank you. We will confirm kickoff by email.');
+      showToast('$250 strategy consultation paid — thank you. We will confirm your session by email.');
       track('DepositStripeSuccess');
     } else if (q === 'retainer_cancel') {
-      showToast('Stripe checkout canceled — retainer not charged.');
+      showToast('Stripe checkout canceled — consultation not charged.');
       track('DepositStripeCancel');
     }
     try {
@@ -935,8 +935,8 @@
       if (lead.ok) {
         showToast(
           lead.delivered
-            ? 'Brief sent to the desk. Optional retainer pay is below.'
-            : 'Brief received. Optional retainer pay is below — also email t3k@t3kno-logic.xyz if you want a copy on file.',
+            ? 'Brief sent to the desk. Ready for the $250 strategy consultation? The pay link is below.'
+            : 'Brief received. The $250 strategy consultation pay link is below — also email t3k@t3kno-logic.xyz if you want a copy on file.',
         );
         track(lead.via === 'formspree' ? 'BriefFormspree' : 'BriefApi');
         return;
@@ -975,7 +975,7 @@
       }
 
       showToast(
-        'Brief copied. Email opened if your mail app allows it — retainer pay is below.',
+        'Brief copied. Email opened if your mail app allows it — the $250 strategy consultation link is below.',
       );
       track(lead.skipped ? 'BriefMailto' : 'BriefMailtoFallback');
     }

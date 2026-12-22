@@ -55,7 +55,7 @@ window.T3KNO_CONFIG = Object.assign(
     },
 
     /** Soft capacity line under hero (empty = hide). Keep honest. */
-    ONBOARDING_CAPACITY_NOTE: 'Limited onboarding capacity this month — discovery locks your kickoff slot.',
+    ONBOARDING_CAPACITY_NOTE: 'Start with a free 15-minute discovery call — or book the $250 strategy consultation with Robert.',
   },
   window.T3KNO_CONFIG || {}
 );
