@@ -44,6 +44,9 @@
 
   const CALL_LABELS = {
     no_answer: 'No answer',
+    voicemail: 'Voicemail',
+    callback: 'Callback',
+    spoke: 'Spoke',
     gatekeeper: 'Gatekeeper',
     not_interested: 'Not interested',
     send_one_page: 'Send one page',
@@ -56,6 +59,7 @@
     ['all', 'All'],
     ['clients', 'Clients'],
     ['prospects', 'Prospects'],
+    ['has_email', 'Has email'],
     ['called', 'Called'],
     ['not_called', 'Not called yet'],
     ['followup', 'Follow-up due'],
@@ -518,6 +522,8 @@
         return c.kind !== 'prospect';
       case 'prospects':
         return c.kind === 'prospect';
+      case 'has_email':
+        return Boolean((c.email || '').trim() || (c.profile && (c.profile.dmEmail || '').trim()));
       case 'called':
         return callCount(c) > 0;
       case 'not_called':
@@ -567,12 +573,12 @@
   }
 
   async function renderDeletedCustomers(tb) {
-    tb.innerHTML = '<tr><td colspan="7">Loading deleted profiles…</td></tr>';
+    tb.innerHTML = '<tr><td colspan="8">Loading deleted profiles…</td></tr>';
     let archived = [];
     try {
       archived = (await api(null, {action: 'listArchived'})).archived || [];
     } catch (e) {
-      tb.innerHTML = `<tr><td colspan="7">${escapeHtml(String(e.message || e))}</td></tr>`;
+      tb.innerHTML = `<tr><td colspan="8">${escapeHtml(String(e.message || e))}</td></tr>`;
       return;
     }
     const q = customerQuery.toLowerCase();
@@ -592,14 +598,14 @@
             <td><strong>${escapeHtml(row.company || row.name)}</strong>${row.reason ? `<div class="meta">${escapeHtml(row.reason)}</div>` : ''}</td>
             <td><span class="status-chip life-chip life-churned">Deleted</span></td>
             <td>${escapeHtml(row.phone || '—')}</td>
-            <td class="meta" colspan="3">Deleted ${escapeHtml(shortDate(row.deletedAt))} by ${escapeHtml(row.deletedBy || '—')} · ${escapeHtml(parts.join(' · ') || 'profile only')}</td>
+            <td class="meta" colspan="4">Deleted ${escapeHtml(shortDate(row.deletedAt))} by ${escapeHtml(row.deletedBy || '—')} · ${escapeHtml(parts.join(' · ') || 'profile only')}</td>
             <td class="actions-cell">
               <button type="button" class="btn btn-sm" data-restore-contact="${escapeHtml(row.id)}" data-label="${escapeHtml(row.company || row.name)}">Restore</button>
               ${isOwner ? `<button type="button" class="btn btn-sm btn-ghost btn-danger-ghost" data-purge-contact="${escapeHtml(row.id)}" data-label="${escapeHtml(row.company || row.name)}">Delete forever</button>` : ''}
             </td>
           </tr>`;
         })
-        .join('') || '<tr><td colspan="7">Nothing deleted. Deleted profiles land here and can be restored.</td></tr>';
+        .join('') || '<tr><td colspan="8">Nothing deleted. Deleted profiles land here and can be restored.</td></tr>';
   }
 
   function renderContacts() {
@@ -622,11 +628,13 @@
         .map((c) => {
           const p = c.profile || {};
           const due = followUpOf(c);
+          const emailOnFile = (c.email || '').trim() || (p.dmEmail || '').trim();
           const sub = [c.company && c.name && c.name !== c.company ? c.name : '', p.industry].filter(Boolean).join(' · ');
           return `<tr data-open-contact="${escapeHtml(c.id)}">
             <td><strong>${escapeHtml(businessName(c))}</strong>${sub ? `<div class="meta">${escapeHtml(sub)}</div>` : ''}</td>
             <td>${lifecycleChip(c)}${c.doNotCall ? ' <span class="status-chip dnc">Do not call</span>' : ''}</td>
             <td>${escapeHtml(c.phone || '—')}</td>
+            <td class="${emailOnFile ? '' : 'meta'}">${escapeHtml(emailOnFile || 'No email')}</td>
             <td>${escapeHtml([c.city, c.state].filter(Boolean).join(', ') || '—')}</td>
             <td class="${callCount(c) ? '' : 'meta'}">${escapeHtml(callLine(c))}</td>
             <td class="${due && due <= today ? 'due-now' : 'meta'}">${due ? escapeHtml(shortDate(due)) : '—'}</td>
@@ -639,7 +647,7 @@
           </tr>`;
         })
         .join('') ||
-      `<tr><td colspan="7">${
+      `<tr><td colspan="8">${
         (bundle.contacts || []).length ? 'No profiles match this filter.' : 'No customers yet. Create the first profile.'
       }</td></tr>`;
   }

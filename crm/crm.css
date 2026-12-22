@@ -987,7 +987,7 @@
 }
 
 #contacts-table td:nth-child(3),
-#contacts-table td:nth-child(6),
+#contacts-table td:nth-child(7),
 #contacts-table .actions-cell {
   white-space: nowrap;
 }
