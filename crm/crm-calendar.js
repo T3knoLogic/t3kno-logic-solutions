@@ -56,6 +56,11 @@
     slot_taken_reschedule_first: 'The original time is taken now. Reschedule first, then mark it paid.',
     move_or_cancel_consultation_first: 'A consultation is booked in that window. Move or cancel it first.',
     cancel_consultation_first: 'Cancel this customer’s upcoming consultation before deleting the profile.',
+    inside_change_window: 'This paid consultation is inside the change window. Only Robert can move or cancel it now.',
+    late_reschedule_needs_override: 'This is inside the change window. Confirm the late change to continue.',
+    late_cancel_needs_override: 'This is inside the change window. Confirm the late cancel to continue.',
+    policy_not_acknowledged: 'Confirm you told the customer the fee is non-refundable and the change policy.',
+    no_payment_on_file: 'No unused $250 payment is on file for this customer.',
     consultation_closed: 'This consultation is closed.',
     contact_not_found: 'That customer no longer exists.',
     forbidden: 'Your role cannot do that.',
@@ -143,6 +148,7 @@
         <span><strong>${esc(s.dayStart)}–${esc(s.dayEnd)}</strong> ${esc(shortZone(s.timezone))}</span>
         <span>Max <strong>${esc(s.maxPerDay)}</strong> per day</span>
         <span>Unpaid holds last <strong>${esc(s.holdHours)} h</strong></span>
+        <span>Fee <strong>non-refundable</strong> · changes need <strong>${esc(s.changeNoticeHours)} h</strong> notice</span>
         <span>Briefing to <strong>${esc(s.ownerEmail)}</strong> at ${esc(s.digestTime)}</span>
         ${s.mailConfigured ? '' : '<span class="text-danger">Email is off on the bridge</span>'}
       </div>
@@ -205,11 +211,23 @@
     }
   }
 
+  function changeNote(c) {
+    const s = settings();
+    if (!c.paid || !['confirmed', 'in_progress'].includes(c.status) || !c.changeDeadline) return '';
+    return c.changeLocked
+      ? `<span class="text-danger">Changes locked (inside ${esc(s.changeNoticeHours)} h)</span>`
+      : `Changes allowed until ${esc(fmt(c.changeDeadline, s.timezone))}`;
+  }
+
+  function canChange(c) {
+    return isOwner() || !c.changeLocked;
+  }
+
   function upcomingRow(c) {
     const s = settings();
     const owner = isOwner();
-    const live = ['held', 'confirmed', 'in_progress'].includes(c.status);
-    const hold = c.status === 'held' ? `Pay by ${fmt(c.holdUntil, s.timezone)}` : '';
+    const live = ['held', 'confirmed', 'in_progress'].includes(c.status) && canChange(c);
+    const hold = c.status === 'held' ? `Pay by ${fmt(c.holdUntil, s.timezone)}` : changeNote(c);
     return `<div class="consult-row ${c.needsReschedule ? 'needs-attn' : ''}">
       <div class="consult-when">
         <strong>${esc(fmt(c.startAt, s.timezone))}</strong>
@@ -218,7 +236,7 @@
       <div class="consult-who">
         <button type="button" class="link-btn" data-consult-open="${esc(c.id)}"><strong>${esc(c.company || c.contactName || 'Customer')}</strong></button>
         <span class="meta">${esc(c.brief?.lookingFor || '').slice(0, 140)}</span>
-        <span class="meta">Booked by ${esc(c.bookedBy?.name || '—')}${hold ? ' · ' + esc(hold) : ''}${c.needsReschedule ? ' · <span class="text-danger">Paid after hold expired. Reschedule.</span>' : ''}</span>
+        <span class="meta">Booked by ${esc(c.bookedBy?.name || '—')}${hold ? ' · ' + (c.status === 'held' ? esc(hold) : hold) : ''}${c.needsReschedule ? ' · <span class="text-danger">Paid after hold expired. Reschedule.</span>' : ''}</span>
       </div>
       <div class="consult-status">${statusChip(c.status)}</div>
       <div class="pay-row-actions">
@@ -361,6 +379,10 @@
         <div class="span-2"><label>Caller notes (tone, objections, anything Robert should know)</label><textarea id="bk-callerNotes" rows="3"></textarea></div>
       </div>
 
+      <div class="consult-policy">
+        <p><strong>Read this to the customer:</strong> “The $250 consultation fee is non-refundable. If you need to reschedule or cancel, give us at least ${esc(s.changeNoticeHours)} hours' notice and the fee moves to your new time. Less notice, or a missed meeting, forfeits the fee. If you go ahead with a project, the $250 is credited toward the build.”</p>
+        <label class="consult-check"><input type="checkbox" id="bk-policy" /> I told the customer this policy and they agreed *</label>
+      </div>
       <label class="consult-check consult-paylink"><input type="checkbox" id="bk-sendpay" checked /> Email the customer the $250 pay link now (the slot is held until they pay)</label>
       <p class="meta" id="bk-credit"></p>`,
       async () => {
@@ -370,6 +392,7 @@
         if (!id) throw new Error('Choose a customer.');
         if (!slot) throw new Error('Pick a time.');
         if (!lookingFor) throw new Error('Fill in what the customer is looking for.');
+        if (!$('bk-policy').checked) throw new Error('policy_not_acknowledged');
         const contact = contacts.find((c) => c.id === id);
         const email = $('bk-email').value.trim();
         const sendPay = $('bk-sendpay').checked && Boolean(email);
@@ -383,7 +406,8 @@
                 : email
                   ? 'No pay link email. Copy the link from Upcoming and send it yourself.'
                   : '<span class="text-danger">No customer email.</span> Copy the pay link from Upcoming and send it yourself.'
-            }</p>`,
+            }</p>
+            <p>The customer agreed: $250 is non-refundable; changes need ${esc(s.changeNoticeHours)} hours' notice.</p>`,
           confirmLabel: 'Book it',
         });
         if (!ok) return false;
@@ -396,6 +420,7 @@
           meetingMode: $('bk-mode').value,
           dialNumber: $('bk-dial').value.trim(),
           sendPayLink: sendPay,
+          policyAcknowledged: true,
           brief: {
             lookingFor,
             services,
@@ -584,12 +609,15 @@
     }
     const s = settings();
     const owner = isOwner();
-    const live = ['held', 'confirmed', 'in_progress'].includes(c.status);
+    const live = ['held', 'confirmed', 'in_progress'].includes(c.status) && canChange(c);
+    const note = changeNote(c);
     crm().openDrawer(
       `Consultation · ${c.company || c.contactName || 'Customer'}`,
       `<div class="profile-head">${statusChip(c.status)}<span class="meta">${esc(fmt(c.startAt, s.timezone))} – ${esc(fmt(c.endAt, s.timezone, {date: false, zone: false}))}</span></div>
       ${c.customerWhen && c.customerTimezone !== s.timezone ? `<p class="meta">Their time: ${esc(c.customerWhen)}</p>` : ''}
       ${c.status === 'held' ? `<p class="meta">Held until ${esc(fmt(c.holdUntil, s.timezone))}. Opens again if the $250 is not paid by then.</p>` : ''}
+      ${note ? `<p class="meta">${note}${c.changeLocked && !owner ? '. Ask Robert if the customer needs to change.' : ''}</p>` : ''}
+      ${c.feeForfeited ? '<p class="text-danger">Late cancel: $250 fee forfeited.</p>' : ''}
       ${c.needsReschedule ? '<p class="text-danger">Paid after the hold expired and the slot was taken. Reschedule, then it confirms.</p>' : ''}
       <div class="drawer-actions profile-actions">
         ${owner && ['confirmed', 'in_progress', 'completed', 'no_show'].includes(c.status) ? `<button type="button" class="btn btn-primary" data-consult-room="${esc(c.id)}">Meeting room</button>` : ''}
@@ -652,14 +680,23 @@
       <p class="meta">The customer gets an updated calendar invite and fresh reminders${c.status === 'held' ? ' once they pay' : ''}.</p>`,
       async () => {
         const startAt = $('rs-slot').value;
+        const late = Boolean(c.changeLocked);
         const ok = await crm().confirmDialog({
-          title: 'Move this consultation?',
+          title: late ? 'Late reschedule. Override the policy?' : 'Move this consultation?',
           sub: c.company || c.contactName || '',
-          body: `<p>From <strong>${esc(fmt(c.startAt, s.timezone))}</strong><br />to <strong>${esc(fmt(startAt, s.timezone))}</strong></p>`,
-          confirmLabel: 'Move it',
+          body: `<p>From <strong>${esc(fmt(c.startAt, s.timezone))}</strong><br />to <strong>${esc(fmt(startAt, s.timezone))}</strong></p>
+            ${
+              late
+                ? `<p class="text-danger">This is less than ${esc(s.changeNoticeHours)} hours before the meeting. Under the policy the fee would be forfeited. Moving it keeps their $250 on the new time as a courtesy.</p>`
+                : c.paid
+                  ? '<p>Their $250 fee moves to the new time.</p>'
+                  : ''
+            }`,
+          confirmLabel: late ? 'Move anyway' : 'Move it',
+          danger: late,
         });
         if (!ok) return false;
-        await call({action: 'rescheduleConsultation', id: c.id, startAt});
+        await call({action: 'rescheduleConsultation', id: c.id, startAt, lateOverride: late});
         crm().showToast('Consultation moved');
         return true;
       },
@@ -676,19 +713,36 @@
   async function cancelFlow(id) {
     const c = findLoaded(id) || (await call({action: 'getConsultation', id})).consultation;
     const s = settings();
+    const late = Boolean(c.changeLocked);
+    const feeNote = !c.paid
+      ? ''
+      : late
+        ? `<p class="text-danger">Late cancel: less than ${esc(s.changeNoticeHours)} hours before the meeting. The $250 fee is forfeited under the policy.</p>
+           <label class="consult-check"><input type="checkbox" id="cx-keep" /> Keep the $250 as credit anyway (courtesy)</label>`
+        : '<p class="meta">They paid $250. It is non-refundable but stays on their profile as credit, so the next booking confirms without paying again.</p>';
     const ok = await crm().confirmDialog({
-      title: 'Cancel this consultation?',
+      title: late ? 'Late cancel. Override the policy?' : 'Cancel this consultation?',
       sub: `${c.company || c.contactName || 'Customer'} · ${fmt(c.startAt, s.timezone)}`,
       body: `<label for="cx-reason">Reason</label><input id="cx-reason" type="text" placeholder="Customer asked to cancel…" />
         <label class="consult-check"><input type="checkbox" id="cx-notify"${c.customerEmail ? ' checked' : ' disabled'} /> Email the customer that it's canceled</label>
-        ${c.paid ? '<p class="meta">They paid $250. The payment stays on their profile as credit, so the next booking confirms without paying again.</p>' : ''}`,
+        ${feeNote}`,
       confirmLabel: 'Cancel consultation',
       danger: true,
     });
     if (!ok) return;
     try {
-      await call({action: 'cancelConsultation', id: c.id, reason: $('cx-reason')?.value || '', notifyCustomer: Boolean($('cx-notify')?.checked)});
-      crm().showToast('Consultation canceled. The slot is open again.');
+      const keepCredit = Boolean($('cx-keep')?.checked);
+      await call({
+        action: 'cancelConsultation',
+        id: c.id,
+        reason: $('cx-reason')?.value || '',
+        notifyCustomer: Boolean($('cx-notify')?.checked),
+        lateOverride: late,
+        keepCredit,
+      });
+      crm().showToast(
+        late && c.paid && !keepCredit ? 'Canceled. $250 forfeited under the policy. The slot is open again.' : 'Consultation canceled. The slot is open again.',
+      );
       $('crm-drawer').hidden = true;
       await afterChange();
     } catch (e) {
@@ -784,6 +838,7 @@
         <div><label>Minimum notice (hours)</label><input id="st-notice" type="number" min="0" max="72" value="${esc(s.minNoticeHours)}" /></div>
         <div><label>Unpaid hold (hours)</label><input id="st-hold" type="number" min="1" max="72" value="${esc(s.holdHours)}" /></div>
         <div><label>Book up to (days ahead)</label><input id="st-horizon" type="number" min="7" max="120" value="${esc(s.horizonDays)}" /></div>
+        <div><label>Change notice required (hours)</label><input id="st-change" type="number" min="1" max="168" value="${esc(s.changeNoticeHours)}" /></div>
         <div class="span-2"><label>Days</label><div class="consult-checks">${days
           .map(([n, l]) => `<label class="consult-check"><input type="checkbox" name="st-days" value="${n}"${(s.weekdays || []).includes(n) ? ' checked' : ''} /> ${l}</label>`)
           .join('')}</div></div>
@@ -820,6 +875,7 @@
             minNoticeHours: Number($('st-notice').value),
             holdHours: Number($('st-hold').value),
             horizonDays: Number($('st-horizon').value),
+            changeNoticeHours: Number($('st-change').value),
             weekdays: [...document.querySelectorAll('input[name="st-days"]:checked')].map((el) => Number(el.value)),
             ownerEmail: $('st-email').value,
             digestTime: $('st-digest').value,
