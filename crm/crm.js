@@ -948,6 +948,8 @@
         ${canEdit ? `<button type="button" class="btn" data-edit-contact="${escapeHtml(c.id)}">Edit profile</button>` : ''}
         ${c.kind === 'prospect' && canEdit ? `<button type="button" class="btn" data-promote-contact="${escapeHtml(c.id)}">Make client</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-book-consult="${escapeHtml(c.id)}">Book consultation</button>` : ''}
+        ${canEdit ? `<button type="button" class="btn" data-book-discovery="${escapeHtml(c.id)}">Book free discovery call</button>` : ''}
+        ${canEdit && !c.emailOptOut ? `<button type="button" class="btn btn-ghost" data-send-info="${escapeHtml(c.id)}">Send info email</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-new-deal-for="${escapeHtml(c.id)}">New scope</button>` : ''}
         <button type="button" class="btn" data-add-note-contact="${escapeHtml(c.id)}">Add note</button>
       </div>
@@ -1219,6 +1221,7 @@
     notes: 'Notes',
     tags: 'Tags',
     doNotCall: 'Do not call',
+    emailOptOut: 'No marketing email',
     lifecycle: 'Status',
     services: 'Services & rates',
     legalName: 'Legal name',
@@ -1358,6 +1361,7 @@
           <div><label for="pf-notes">Notes</label><textarea id="pf-notes" rows="3">${escapeHtml(c.notes || '')}</textarea></div>
           ${pf('tags', 'Tags (comma-separated)', (c.tags || []).join(', '))}
           <label class="check-row"><input id="pf-doNotCall" type="checkbox"${c.doNotCall ? ' checked' : ''} /> Do not call</label>
+          <label class="check-row"><input id="pf-emailOptOut" type="checkbox"${c.emailOptOut ? ' checked' : ''} /> No info / follow-up emails (they replied "no thanks")</label>
         </div>
       </fieldset>
       ${c.id ? '' : '<label class="check-row"><input id="pf-open-deal" type="checkbox" /> Also open an Inquiry scope</label>'}
@@ -1409,6 +1413,7 @@
         .map((t) => t.trim())
         .filter(Boolean),
       doNotCall: Boolean($('pf-doNotCall')?.checked),
+      emailOptOut: Boolean($('pf-emailOptOut')?.checked),
       profile,
     };
   }
@@ -1433,9 +1438,9 @@
 
   function profileChanges(before, next) {
     const changes = [];
-    const top = ['kind', 'company', 'name', 'email', 'phone', 'website', 'address', 'city', 'state', 'notes', 'tags', 'doNotCall'];
+    const top = ['kind', 'company', 'name', 'email', 'phone', 'website', 'address', 'city', 'state', 'notes', 'tags', 'doNotCall', 'emailOptOut'];
     for (const key of top) {
-      const a = key === 'tags' ? before.tags || [] : key === 'doNotCall' ? Boolean(before.doNotCall) : before[key] ?? '';
+      const a = key === 'tags' ? before.tags || [] : key === 'doNotCall' || key === 'emailOptOut' ? Boolean(before[key]) : before[key] ?? '';
       const b = next[key];
       if (JSON.stringify(a) !== JSON.stringify(b)) changes.push([key, a, b]);
     }

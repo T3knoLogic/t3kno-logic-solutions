@@ -9,10 +9,35 @@
     ['no_answer', 'No answer'],
     ['gatekeeper', 'Gatekeeper'],
     ['not_interested', 'Not interested'],
-    ['send_one_page', 'Send one page'],
-    ['booked_discovery', 'Booked discovery'],
+    ['send_one_page', 'Sent info'],
+    ['booked_discovery', 'Booked a call'],
     ['do_not_call', 'Do not call again'],
   ];
+
+  /** What the caller tagged on the current call; sent with the disposition. */
+  const callTags = {contactId: '', objections: new Set(), superpower: '', industry: ''};
+
+  function tagsFor(contactId) {
+    if (callTags.contactId !== contactId) {
+      callTags.contactId = contactId;
+      callTags.objections = new Set();
+      callTags.superpower = '';
+      callTags.industry = '';
+    }
+    return callTags;
+  }
+
+  function tagPayload(contactId) {
+    if (!contactId || callTags.contactId !== contactId) return {};
+    return {objections: [...callTags.objections], superpower: callTags.superpower, industryScript: callTags.industry};
+  }
+
+  function clearTags() {
+    callTags.contactId = '';
+    callTags.objections = new Set();
+    callTags.superpower = '';
+    callTags.industry = '';
+  }
 
   let peopleTab = 'directory';
   let outreachFilter = 'open';
@@ -192,11 +217,13 @@
         <label class="check-row"><input id="disp-follow" type="checkbox" /> Call back</label>
         <div><label>Callback date</label><input id="disp-when" type="date" /></div>
       </div>
+      ${objectionChips(openCall.contactId)}
       <button type="button" class="btn btn-primary" id="disp-save">Save disposition</button>
     </div>`;
   }
 
   async function saveDisposition(activityId) {
+    const open = (crm().getBundle().activities || []).find((a) => a.id === activityId);
     await crm().api(null, {
       action: 'completeCall',
       activityId,
@@ -204,23 +231,147 @@
       notes: $('disp-notes').value.trim(),
       followUp: Boolean($('disp-follow') && $('disp-follow').checked),
       callbackOn: $('disp-when') ? $('disp-when').value : '',
+      ...tagPayload(open && open.contactId),
     });
+    clearTags();
     crm().showToast('Call logged');
     await crm().refresh();
   }
 
   function callScriptCard() {
+    const pb = window.T3KNO_PLAYBOOK;
     return `<div class="panel desk-card">
       <h3>Call script (30 seconds)</h3>
       <ol class="desk-script">
-        <li>Hi — this is <strong>[your name]</strong> with <strong>T3kNo-Logic Solutions</strong>.</li>
-        <li>I looked at your public homepage — <em>[one specific thing from Finder / notes]</em>.</li>
-        <li>We build websites and online stores for local businesses. Our discovery call is <strong>$250</strong> and maps the right package.</li>
-        <li>Would a short discovery call this week help, or should I send a one-page overview?</li>
+        <li>Hi, this is <strong>[your name]</strong> with <strong>Bonsai Solutions</strong>. I know I'm calling out of the blue. Do you have a moment?</li>
+        <li>We help businesses improve their online presence and make running the business easier through technology.</li>
+        <li>${esc(pb ? pb.HOOKS[0] : 'What is the one superpower your business needs right now?')}</li>
+        <li>If there's interest: book the <strong>free 15-minute discovery call</strong>. If they're ready: the <strong>$250 strategy consultation</strong> with Robert.</li>
       </ol>
-      <p class="meta">Packages: Website Launch · Business Site · Online Store. Ask = $250 discovery. Do not invent a problem the page does not show. Cold calls stay manual — no auto-dial.</p>
+      <p class="meta">Open a business on Calls for the industry script, objection replies, and booking buttons. Do not invent a problem the page does not show. Cold calls stay manual, no auto-dial.</p>
     </div>`;
   }
+
+  function objectionChips(contactId) {
+    const pb = window.T3KNO_PLAYBOOK;
+    if (!pb || !contactId) return '';
+    const tags = tagsFor(contactId);
+    return `<p class="section-kicker pb-kicker">Objections: tap what you heard</p>
+      <div class="disp-chips pb-objections">${pb.OBJECTIONS.map(
+        (o) =>
+          `<button type="button" class="btn btn-sm pb-obj${tags.objections.has(o.id) ? ' is-on' : ''}" data-pb-objection="${esc(o.id)}" data-contact="${esc(contactId)}" aria-pressed="${tags.objections.has(o.id)}">${esc(o.label)}</button>`,
+      ).join('')}</div>
+      <div class="pb-reply" data-pb-reply hidden></div>`;
+  }
+
+  function industryText(row, card) {
+    const contact = ((crm().getBundle() && crm().getBundle().contacts) || []).find((c) => c.id === row.contactId);
+    return [row.industry, contact && contact.profile && contact.profile.industry, card && card.trade, card && card.query, row.company, row.name]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  function industryBody(id) {
+    const ind = window.T3KNO_PLAYBOOK.industry(id);
+    return `<p class="pb-line">${esc(ind.opener)}</p>
+      ${ind.questions.length ? `<p class="meta">Then ask one:</p><ul class="pb-list">${ind.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
+      <p class="meta">Potential opportunities: ${esc(ind.opportunities.join(' · '))}</p>
+      ${
+        ind.painPoints
+          ? `<table class="pb-table"><thead><tr><th>Their problem</th><th>What we can offer</th></tr></thead><tbody>${ind.painPoints
+              .map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`)
+              .join('')}</tbody></table>`
+          : ''
+      }`;
+  }
+
+  function playbookPanel(row, card, say) {
+    const pb = window.T3KNO_PLAYBOOK;
+    if (!pb) return '';
+    const tags = tagsFor(row.contactId);
+    if (!tags.industry) tags.industry = pb.matchIndustry(industryText(row, card));
+    const list = (items) => `<ul class="pb-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    return `<div class="pb">
+      <div class="pb-head">
+        <label for="pb-industry">Script for</label>
+        <select id="pb-industry" class="stage-select">${pb.INDUSTRIES.map(
+          (i) => `<option value="${esc(i.id)}"${i.id === tags.industry ? ' selected' : ''}>${esc(i.label)}</option>`,
+        ).join('')}</select>
+      </div>
+      <p class="pb-line"><strong>${esc(pb.OPENERS.standard[0].replace('[your name]', (crm().getActor() && crm().getActor().name) || '[your name]'))}</strong></p>
+      <div id="pb-industry-body">${industryBody(tags.industry)}</div>
+      ${say ? `<p class="meta">From the homepage read: ${esc(say)}</p>` : '<p class="meta">No homepage read. Do not invent a problem.</p>'}
+      <details class="pb-more"><summary>Power opener</summary>${list(pb.OPENERS.power)}</details>
+      <details class="pb-more"><summary>Hooks that start a conversation</summary>${list(pb.HOOKS)}</details>
+      <details class="pb-more"><summary>Discovery and budget questions</summary>${list(pb.GENERAL_QUESTIONS)}<p class="meta">Budget (ask before booking the $250):</p>${list(pb.BUDGET_QUESTIONS)}</details>
+      <details class="pb-more"><summary>If they say…</summary>
+        <table class="pb-table"><tbody>${pb.RESPONSES.map(([a, b]) => `<tr><td>“${esc(a)}”</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>
+        <p class="meta"><strong>“We already have a website.”</strong> ${esc(pb.ALREADY_HAVE_SITE)}</p>
+        <p class="meta"><strong>“What do you do?”</strong> ${esc(pb.WHAT_WE_DO)}</p>
+        <p class="meta"><strong>“What makes you different?”</strong> ${esc(pb.DIFFERENT)}</p>
+      </details>
+      <details class="pb-more"><summary>Explain the two steps</summary>${list(pb.TWO_STEP.map((l) => l.replace('{discovery}', '15')))}</details>
+      ${objectionChips(row.contactId)}
+      <div class="form-grid two pb-tags">
+        <div><label for="pb-superpower">Superpower they want first</label>
+          <select id="pb-superpower" class="stage-select"><option value="">Not asked yet</option>${pb.SUPERPOWERS.map(
+            ([id, label]) => `<option value="${esc(id)}"${tags.superpower === id ? ' selected' : ''}>${esc(label)}</option>`,
+          ).join('')}</select></div>
+      </div>
+      <div class="hero-ctas pb-actions">
+        <button type="button" class="btn btn-sm btn-primary" data-pb-book="discovery" data-contact="${esc(row.contactId)}">Book free discovery call</button>
+        <button type="button" class="btn btn-sm" data-pb-book="strategy" data-contact="${esc(row.contactId)}">Book $250 strategy consultation</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-pb-info data-contact="${esc(row.contactId)}">Send info email</button>
+      </div>
+    </div>`;
+  }
+
+  document.addEventListener('click', (event) => {
+    const pb = window.T3KNO_PLAYBOOK;
+    const obj = event.target.closest('[data-pb-objection]');
+    if (obj && pb) {
+      const tags = tagsFor(obj.getAttribute('data-contact'));
+      const id = obj.getAttribute('data-pb-objection');
+      const on = !tags.objections.has(id);
+      if (on) tags.objections.add(id);
+      else tags.objections.delete(id);
+      obj.classList.toggle('is-on', on);
+      obj.setAttribute('aria-pressed', String(on));
+      const box = obj.closest('.desk-card, .pb, .panel')?.querySelector('[data-pb-reply]');
+      const o = pb.OBJECTIONS.find((row) => row.id === id);
+      if (box && o) {
+        box.hidden = !on;
+        box.innerHTML = on
+          ? `<p><strong>Say:</strong> ${esc(o.reply)}</p><p class="meta">${esc(o.tip)}</p>${
+              o.action === 'info' ? `<button type="button" class="btn btn-sm" data-pb-info data-contact="${esc(tags.contactId)}">Send info email</button>` : ''
+            }`
+          : '';
+      }
+      return;
+    }
+    const book = event.target.closest('[data-pb-book]');
+    if (book && window.T3KNO_CAL) {
+      const contactId = book.getAttribute('data-contact');
+      window.T3KNO_CAL.formBook({contactId, kind: book.getAttribute('data-pb-book'), superpower: tagsFor(contactId).superpower});
+      return;
+    }
+    const info = event.target.closest('[data-pb-info]');
+    if (info && window.T3KNO_CAL) {
+      const tags = tagsFor(info.getAttribute('data-contact'));
+      const reason = ['email_me', 'no_budget', 'think', 'too_busy'].find((id) => tags.objections.has(id)) || 'email_me';
+      window.T3KNO_CAL.formSendInfo({contactId: tags.contactId, reason});
+    }
+  });
+
+  document.addEventListener('change', (event) => {
+    if (event.target.id === 'pb-industry' && window.T3KNO_PLAYBOOK) {
+      callTags.industry = event.target.value;
+      const body = $('pb-industry-body');
+      if (body) body.innerHTML = industryBody(event.target.value);
+    } else if (event.target.id === 'pb-superpower') {
+      callTags.superpower = event.target.value;
+    }
+  });
 
   async function renderToday() {
     const host = $('today-body');
@@ -1254,8 +1405,8 @@
   }
 
   function nextStepCopy(statusId) {
-    if (statusId === 'booked') return 'Next step: discovery with Robert. Do not pitch again on this call.';
-    if (statusId === 'working') return 'Next step: send the one-page overview, or ask once for the owner.';
+    if (statusId === 'booked') return 'Next step: the call is on the calendar. Do not pitch again on this call.';
+    if (statusId === 'working') return 'Next step: send the info email, or ask once for the owner.';
     if (statusId === 'no_answer') return 'Next step: one more try inside their local weekday hours.';
     if (statusId === 'closed' || statusId === 'dnc') return 'Next step: leave this number alone.';
     if (statusId === 'live') return 'Log the outcome before you dial anyone else.';
@@ -1269,10 +1420,11 @@
     if (queryBox) outreachQuery = queryBox.value;
     host.innerHTML = '<p class="meta">Loading call desk…</p>';
     try {
-      const [me, finder, listed] = await Promise.all([
+      const [me, finder, listed, objStats] = await Promise.all([
         crm().api(null, {action: 'me'}),
         crm().can('finder') ? crm().api(null, {action: 'finderList'}).catch(() => ({cards: []})) : Promise.resolve({cards: []}),
         crm().api(null, {action: 'listCallQueue', limit: 40}).catch(() => null),
+        crm().api(null, {action: 'objectionStats', days: 30}).catch(() => null),
       ]);
       const cards = finder.cards || [];
       const queue =
@@ -1412,7 +1564,8 @@
               })
               .join('') || '<p class="meta">No logged calls yet.</p>'
           }
-        </div>`;
+        </div>
+        ${objectionPanel(objStats)}`;
       const search = $('outreach-q');
       if (search) {
         search.oninput = () => {
@@ -1470,7 +1623,9 @@
               notes: $('desk-notes') ? $('desk-notes').value.trim() : '',
               followUp: Boolean($('desk-follow') && $('desk-follow').checked),
               callbackOn: $('desk-when') ? $('desk-when').value : '',
+              ...tagPayload(open.contactId),
             });
+            clearTags();
             crm().showToast('Call logged');
             await crm().refresh();
           } catch (error) {
@@ -1482,6 +1637,28 @@
       host.innerHTML = '';
       sayError(error);
     }
+  }
+
+  function objectionPanel(stats) {
+    if (!stats) return '';
+    const rows = stats.rows || [];
+    const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+    return `<div class="panel desk-card">
+      <h3>Objections · last ${esc(String(stats.days))} days</h3>
+      <p class="meta">${esc(String(stats.totalCalls))} logged calls · ${esc(String(stats.withObjection))} with an objection tagged. "Booked after" counts businesses that later booked a discovery call or consultation.</p>
+      ${
+        rows.length
+          ? `<div class="table-wrap"><table class="crm-table"><thead><tr><th>Objection</th><th>Heard</th><th>Booked after</th><th>Rate</th></tr></thead><tbody>${rows
+              .map((r) => `<tr><td>${esc(r.label)}</td><td>${r.count}</td><td>${r.booked}</td><td>${pct(r.booked, r.count)}</td></tr>`)
+              .join('')}</tbody></table></div>`
+          : '<p class="meta">No objections tagged yet. Tap the objection chips on a live call and they show up here.</p>'
+      }
+      ${
+        (stats.superpowers || []).length
+          ? `<p class="meta">Superpower asked for first: ${stats.superpowers.map((s) => `${esc(s.label)} (${s.count})`).join(' · ')}</p>`
+          : ''
+      }
+    </div>`;
   }
 
   function outreachSheet(item, openCall) {
@@ -1509,11 +1686,15 @@
       ${primary ? `<p><strong>${esc(primary)}</strong></p>` : ''}
       <p>${esc(say || 'No homepage line yet. Do not invent a problem.')}</p>
       ${card && card.dont ? `<p class="meta">${esc(card.dont)}</p>` : ''}
-      <ol class="desk-script">
-        <li>Hi — this is <strong>[your name]</strong> with <strong>T3kNo-Logic Solutions</strong>.</li>
-        <li>${say ? esc(say) : 'I looked at the public listing. I will not pretend the site is broken.'}</li>
-        <li>Discovery with Robert is <strong>$250</strong>. It maps the right package. Would a short call this week help?</li>
-      </ol>
+      ${
+        window.T3KNO_PLAYBOOK
+          ? playbookPanel(row, card, say)
+          : `<ol class="desk-script">
+              <li>Hi, this is <strong>[your name]</strong> with <strong>Bonsai Solutions</strong>.</li>
+              <li>${say ? esc(say) : 'I looked at the public listing. I will not pretend the site is broken.'}</li>
+              <li>Would a free 15-minute discovery call this week help?</li>
+            </ol>`
+      }
       <p class="meta">${esc(nextStepCopy(item.status.id))}</p>
       <div class="hero-ctas">
         <button type="button" class="btn btn-primary" data-desk-dial="${esc(row.contactId)}" ${blocked || row.doNotCall ? 'disabled' : ''}>Call</button>

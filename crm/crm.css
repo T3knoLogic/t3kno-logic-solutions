@@ -1652,3 +1652,143 @@ button.slot-open:hover {
   font-size: 0.86rem;
   line-height: 1.5;
 }
+
+.text-warn {
+  color: #d4a017;
+}
+
+/* ---------- two-step funnel ---------- */
+
+.consult-kind {
+  display: inline-block;
+  margin: 0.15rem 0.35rem 0.15rem 0;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.consult-kind-discovery {
+  border-color: color-mix(in srgb, var(--jade-bright) 45%, transparent);
+  color: var(--jade-bright);
+}
+
+.consult-kind-strategy {
+  border-color: color-mix(in srgb, #d4a017 45%, transparent);
+  color: #d4a017;
+}
+
+.consult-kind-switch {
+  margin: 0 0 0.75rem;
+}
+
+.consult-flags {
+  margin: 0 0 0.5rem;
+  font-size: 0.84rem;
+}
+
+.consult-next {
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.9rem;
+}
+
+.consult-next p {
+  margin: 0 0 0.5rem;
+}
+
+.consult-mail-preview {
+  width: 100%;
+  height: min(62vh, 640px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* ---------- call playbook ---------- */
+
+.pb {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.pb-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.pb-head label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.pb-line {
+  margin: 0.35rem 0;
+  line-height: 1.5;
+}
+
+.pb-list {
+  margin: 0.25rem 0 0.5rem 1.1rem;
+  padding: 0;
+  line-height: 1.45;
+}
+
+.pb-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.35rem 0 0.6rem;
+  font-size: 0.84rem;
+}
+
+.pb-table th,
+.pb-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.pb-more {
+  margin: 0.3rem 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  background: var(--surface-soft);
+}
+
+.pb-more summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.pb-kicker {
+  margin-top: 0.75rem;
+}
+
+.pb-obj.is-on {
+  border-color: #d4a017;
+  background: color-mix(in srgb, #d4a017 16%, transparent);
+}
+
+.pb-reply {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--jade-bright);
+  border-radius: 6px;
+  background: var(--surface-inset);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.pb-tags {
+  margin-top: 0.5rem;
+}
+
+.pb-actions {
+  margin-top: 0.6rem;
+  flex-wrap: wrap;
+}

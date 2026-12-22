@@ -64,6 +64,20 @@
     consultation_closed: 'This consultation is closed.',
     contact_not_found: 'That customer no longer exists.',
     forbidden: 'Your role cannot do that.',
+    qualify_need: 'Confirm there is a real need we can solve before booking the $250 consultation.',
+    qualify_authority: 'Say whether the decision maker will be on the call.',
+    qualify_urgency: 'Pick their timeline.',
+    qualify_budget: 'Ask about budget and pick a range. "Not sure yet" is allowed.',
+    outcome_not_for_discovery: 'That outcome is for strategy consultations. Pick a discovery outcome.',
+    outcome_not_for_strategy: 'That outcome is for discovery calls. Pick a strategy outcome.',
+    assessment_strategy_only: 'Written assessments are for strategy consultations only.',
+    assessment_after_meeting: 'Start the meeting before sending the assessment.',
+    assessment_incomplete: 'Fill in the summary, needs and recommended scope first.',
+    assessment_already_sent: 'The assessment was already sent. Use Resend to send it again.',
+    customer_email_required: 'This customer has no email on file.',
+    email_opted_out: 'This customer asked not to be emailed.',
+    info_already_sent_today: 'Info was already emailed to this customer today.',
+    mail_failed: 'The email did not send. Try again in a minute.',
   };
 
   function say(e) {
@@ -143,7 +157,8 @@
 
     host.innerHTML = `
       <div class="panel consult-rules">
-        <span><strong>${esc(s.durationMin)} min</strong> meetings</span>
+        <span><strong>${esc(s.durationMin)} min</strong> $250 strategy consults</span>
+        <span><strong>${esc(s.discoveryDurationMin || 15)} min</strong> free discovery calls (max ${esc(s.discoveryMaxPerDay || 6)}/day)</span>
         <span><strong>${esc(s.bufferMin)} min</strong> buffer between</span>
         <span><strong>${esc(s.dayStart)}–${esc(s.dayEnd)}</strong> ${esc(shortZone(s.timezone))}</span>
         <span>Max <strong>${esc(s.maxPerDay)}</strong> per day</span>
@@ -223,6 +238,19 @@
     return isOwner() || !c.changeLocked;
   }
 
+  /** Same rule as the bridge: Robert runs every room; a caller runs only their own discovery calls. */
+  function canRunRoom(c) {
+    if (isOwner()) return true;
+    const me = crm().getActor() || {};
+    return c.kind === 'discovery' && c.host?.kind === 'caller' && Boolean(me.employeeId) && c.host.employeeId === me.employeeId;
+  }
+
+  function kindChip(c) {
+    return c.kind === 'discovery'
+      ? `<span class="consult-kind consult-kind-discovery">Free discovery · ${esc(c.hostName || 'Robert')}</span>`
+      : '<span class="consult-kind consult-kind-strategy">$250 strategy</span>';
+  }
+
   function upcomingRow(c) {
     const s = settings();
     const owner = isOwner();
@@ -235,12 +263,13 @@
       </div>
       <div class="consult-who">
         <button type="button" class="link-btn" data-consult-open="${esc(c.id)}"><strong>${esc(c.company || c.contactName || 'Customer')}</strong></button>
+        ${kindChip(c)}
         <span class="meta">${esc(c.brief?.lookingFor || '').slice(0, 140)}</span>
         <span class="meta">Booked by ${esc(c.bookedBy?.name || '—')}${hold ? ' · ' + (c.status === 'held' ? esc(hold) : hold) : ''}${c.needsReschedule ? ' · <span class="text-danger">Paid after hold expired. Reschedule.</span>' : ''}</span>
       </div>
       <div class="consult-status">${statusChip(c.status)}</div>
       <div class="pay-row-actions">
-        ${owner && ['confirmed', 'in_progress', 'completed'].includes(c.status) ? `<button type="button" class="btn btn-sm btn-primary" data-consult-room="${esc(c.id)}">Meeting room</button>` : ''}
+        ${canRunRoom(c) && ['confirmed', 'in_progress', 'completed'].includes(c.status) ? `<button type="button" class="btn btn-sm btn-primary" data-consult-room="${esc(c.id)}">Meeting room</button>` : ''}
         ${c.status === 'held' && c.payUrl ? `<button type="button" class="btn btn-sm" data-consult-paylink="${esc(c.id)}">Copy pay link</button>` : ''}
         ${owner && (c.status === 'held' || c.status === 'expired') ? `<button type="button" class="btn btn-sm" data-consult-markpaid="${esc(c.id)}">Mark paid</button>` : ''}
         ${live || c.needsReschedule ? `<button type="button" class="btn btn-sm btn-ghost" data-consult-move="${esc(c.id)}">Reschedule</button>` : ''}
@@ -260,7 +289,7 @@
             if (slot.state === 'booked') {
               const c = byId.get(slot.consultationId);
               const cls = c?.status === 'held' ? 'slot-held' : 'slot-confirmed';
-              return `<button type="button" class="slot ${cls}" data-consult-open="${esc(slot.consultationId)}" title="${esc(c?.brief?.lookingFor || '')}"><span>${esc(time)}</span><strong>${esc(c?.company || c?.contactName || 'Booked')}</strong></button>`;
+              return `<button type="button" class="slot ${cls}" data-consult-open="${esc(slot.consultationId)}" title="${esc(c?.brief?.lookingFor || '')}"><span>${esc(time)}${c?.kind === 'discovery' ? ' · free call' : ''}</span><strong>${esc(c?.company || c?.contactName || 'Booked')}</strong></button>`;
             }
             if (slot.state === 'open') {
               return `<button type="button" class="slot slot-open" data-cal-book="${esc(slot.startAt)}"><span>${esc(time)}</span><strong>Open</strong></button>`;
@@ -296,12 +325,52 @@
     return ` · their time ${fmt(iso, tz, {date: false})}`;
   }
 
-  async function formBook({contactId = '', startAt = ''} = {}) {
+  function lastConsultFor(contactId) {
+    return (
+      (crm().getBundle().consultations || [])
+        .filter((c) => c.contactId === contactId)
+        .sort((a, b) => String(b.startAt).localeCompare(String(a.startAt)))[0] || null
+    );
+  }
+
+  /** Mirrors the server's qualifyFlags so the caller sees the same watch-outs before booking. */
+  function qualifyHints(budget, timeline, decisionMaker, need) {
+    const out = [];
+    if (need === 'unsure') out.push('Need is not confirmed yet.');
+    if (decisionMaker === 'no') out.push('The decision maker will not be on the call.');
+    if (budget === 'unsure') out.push('No budget range yet.');
+    if (budget === 'under_1k') out.push('Budget is under $1,000. Most builds start above that.');
+    if (timeline === 'exploring') out.push('Just exploring. No urgency yet.');
+    return out;
+  }
+
+  function qualifySection(s, pb, p) {
+    const blank = [['', 'Choose…']];
+    const P = window.T3KNO_PLAYBOOK;
+    const keep = (v, soft) => (v && v !== soft ? v : '');
+    return `<p class="section-kicker consult-form-kicker">Qualify before booking (required)</p>
+      <p class="meta">Ask: ${esc(P ? P.BUDGET_QUESTIONS.join(' ') : 'Have you set aside a budget for this? Do you have a range in mind?')}</p>
+      <div class="form-grid two">
+        <div><label>Is the decision maker on the call? *</label><select id="bk-decisionMaker" class="stage-select">${options(
+          [...blank, ['yes', 'Yes'], ['no', 'No, but we know who decides']],
+          keep(pb.decisionMaker, 'unsure') || (p.dmName ? 'yes' : ''),
+        )}</select></div>
+        <div><label>Timeline / urgency *</label><select id="bk-timeline" class="stage-select">${options([...blank, ...(s.timelines || [])], keep(pb.timeline, 'exploring'))}</select></div>
+        <div><label>Budget range *</label><select id="bk-budget" class="stage-select">${options([...blank, ...(s.budgets || [])], keep(pb.budget, 'unsure'))}</select></div>
+      </div>
+      <p class="meta text-warn" id="bk-flags"></p>`;
+  }
+
+  async function formBook({contactId = '', startAt = '', kind = 'strategy', host = 'owner', superpower = ''} = {}) {
     if (!cal) await loadCalendar();
     const s = settings();
+    const discovery = kind === 'discovery';
+    const owner = isOwner();
+    const hostChoice = discovery && !owner && host === 'caller' ? 'caller' : 'owner';
+    const hostName = s.hostName || 'Robert';
     let slotDays = [];
     try {
-      slotDays = (await call({action: 'consultSlots', days: 60})).days || [];
+      slotDays = (await call({action: 'consultSlots', days: 60, kind, host: hostChoice})).days || [];
     } catch (e) {
       crm().showToast(say(e));
       return;
@@ -313,12 +382,29 @@
     const contacts = contactsForPicker();
     const pre = contacts.find((c) => c.id === contactId);
     const p = pre?.profile || {};
+    const pb = (pre && lastConsultFor(pre.id)?.brief) || {};
     const startDay = startAt ? slotDays.find((d) => d.slots.some((x) => x.startAt === startAt))?.date : '';
+    const dur = discovery ? s.discoveryDurationMin || 15 : s.durationMin;
+    const superpowers = s.superpowers || [];
+    const spSel = superpower || pb.superpower || '';
+    const reopen = (over) =>
+      formBook({
+        contactId: $('bk-contact')?.value || contactId,
+        kind,
+        host: hostChoice,
+        superpower: $('bk-superpower')?.value || superpower,
+        ...over,
+      });
 
     crm().openForm(
-      'Book consultation',
-      `$250 discovery consultation with ${s.hostName || 'Robert'} · ${s.durationMin} minutes`,
-      `<div class="form-grid two">
+      discovery ? 'Book free discovery call' : 'Book $250 strategy consultation',
+      discovery
+        ? `Free ${dur}-minute fit call · ${hostChoice === 'caller' ? 'you run it' : `with ${hostName}`}`
+        : `${hostName} · ${dur} minutes · written assessment included`,
+      `<p class="meta consult-kind-switch">${discovery ? 'Ready to pay now?' : 'Not ready for $250 yet?'} <button type="button" class="link-btn" id="bk-switch">${
+        discovery ? 'Book the $250 strategy consultation instead' : 'Book a free discovery call instead'
+      }</button></p>
+      <div class="form-grid two">
         <div class="span-2"><label>Customer *</label>
           <input type="search" id="bk-find" placeholder="Filter by name, phone, city…" />
           <select id="bk-contact" class="stage-select" size="1">
@@ -333,57 +419,92 @@
             .join('')}</select>
         </div>
         <div><label>Time (${esc(shortZone(s.timezone))}) *</label><select id="bk-slot" class="stage-select"></select></div>
+        ${
+          discovery && !owner
+            ? `<div class="span-2"><label>Who runs the call</label><select id="bk-host" class="stage-select">${options(
+                [
+                  ['owner', `${hostName} runs it`],
+                  ['caller', 'I run it myself'],
+                ],
+                hostChoice,
+              )}</select></div>`
+            : ''
+        }
       </div>
 
       <p class="section-kicker consult-form-kicker">What they want</p>
-      <div><label>What are they looking for from us? *</label><textarea id="bk-lookingFor" rows="3" placeholder="In their words: the problem, the result they want, why now"></textarea></div>
-      <label>Services they asked about</label>
-      ${checkboxes('bk-services', s.services || [])}
+      <div><label>What are they looking for from us? *</label><textarea id="bk-lookingFor" rows="3" placeholder="In their words: the problem, the result they want, why now">${esc(pb.lookingFor || '')}</textarea></div>
       <div class="form-grid two">
-        <div><label>Other service</label><input id="bk-servicesOther" /></div>
-        <div><label>Current website</label><input id="bk-currentWebsite" value="${esc(pre?.website || '')}" placeholder="https://…" /></div>
-        <div class="span-2"><label>What's wrong with the current site / setup?</label><textarea id="bk-websiteIssues" rows="2"></textarea></div>
-        <div><label>Budget</label><select id="bk-budget" class="stage-select">${options(s.budgets || [], 'unsure')}</select></div>
-        <div><label>Timeline</label><select id="bk-timeline" class="stage-select">${options(s.timelines || [], 'exploring')}</select></div>
+        <div><label>Superpower they want first</label><select id="bk-superpower" class="stage-select">${options(
+          [['', 'Not asked yet'], ...superpowers.map(([id, label]) => [id, label])],
+          spSel,
+        )}</select></div>
+        <div><label>Is there a real need we can solve?${discovery ? '' : ' *'}</label><select id="bk-need" class="stage-select">${options(
+          [...(discovery ? [] : [['', 'Choose…']]), ['yes', 'Yes, a clear need'], ['unsure', 'Not sure yet'], ['no', 'No']],
+          pb.need || (discovery ? 'unsure' : ''),
+        )}</select></div>
       </div>
+      <label>Services they asked about</label>
+      ${checkboxes('bk-services', s.services || [], pb.services || [])}
+      <div class="form-grid two">
+        <div><label>Other service</label><input id="bk-servicesOther" value="${esc(pb.servicesOther || '')}" /></div>
+        <div><label>Current website</label><input id="bk-currentWebsite" value="${esc(pre?.website || pb.currentWebsite || '')}" placeholder="https://…" /></div>
+        <div class="span-2"><label>What's wrong with the current site / setup?</label><textarea id="bk-websiteIssues" rows="2">${esc(pb.websiteIssues || '')}</textarea></div>
+        ${
+          discovery
+            ? `<div><label>Budget (if they say)</label><select id="bk-budget" class="stage-select">${options(s.budgets || [], pb.budget || 'unsure')}</select></div>
+        <div><label>Timeline</label><select id="bk-timeline" class="stage-select">${options(s.timelines || [], pb.timeline || 'exploring')}</select></div>`
+            : ''
+        }
+      </div>
+
+      ${discovery ? '' : qualifySection(s, pb, p)}
 
       <p class="section-kicker consult-form-kicker">Who will be there</p>
       <div class="form-grid two">
-        <div><label>Is the decision maker attending?</label><select id="bk-decisionMaker" class="stage-select">${options(
-          [
-            ['yes', 'Yes'],
-            ['no', 'No'],
-            ['unsure', 'Not sure'],
-          ],
-          p.dmName ? 'yes' : 'unsure',
-        )}</select></div>
-        <div><label>Attendees (names, roles)</label><input id="bk-attendees" value="${esc([p.dmName, p.dmTitle].filter(Boolean).join(', '))}" /></div>
+        ${
+          discovery
+            ? `<div><label>Is the decision maker attending?</label><select id="bk-decisionMaker" class="stage-select">${options(
+                [
+                  ['yes', 'Yes'],
+                  ['no', 'No'],
+                  ['unsure', 'Not sure'],
+                ],
+                pb.decisionMaker || (p.dmName ? 'yes' : 'unsure'),
+              )}</select></div>`
+            : ''
+        }
+        <div><label>Attendees (names, roles)</label><input id="bk-attendees" value="${esc(pb.attendees || [p.dmName, p.dmTitle].filter(Boolean).join(', '))}" /></div>
         <div><label>Customer email (for invite + reminders)</label><input id="bk-email" type="email" value="${esc(pre?.email || p.dmEmail || '')}" /></div>
         <div><label>Meet by</label><select id="bk-mode" class="stage-select">${options(
           [
             ['video', 'Video call (private link)'],
-            ['phone', 'Phone call (Robert calls them)'],
+            ['phone', hostChoice === 'caller' ? 'Phone call (you call them)' : `Phone call (${hostName} calls them)`],
           ],
-          'video',
+          discovery ? 'phone' : 'video',
         )}</select></div>
         <div><label>Number to call / backup</label><input id="bk-dial" value="${esc(pre?.phone || '')}" /></div>
-        <div><label>How they found us</label><input id="bk-howFound" placeholder="Cold call, referral, Google…" value="Cold call" /></div>
+        <div><label>How they found us</label><input id="bk-howFound" placeholder="Cold call, referral, Google…" value="${esc(pb.howFound || 'Cold call')}" /></div>
       </div>
 
-      <p class="section-kicker consult-form-kicker">Prep for Robert</p>
+      <p class="section-kicker consult-form-kicker">${discovery ? 'Prep notes' : `Prep for ${esc(hostName)}`}</p>
       <div class="form-grid two">
-        <div><label>Goals</label><textarea id="bk-goals" rows="2">${esc(p.goals || '')}</textarea></div>
-        <div><label>Pain points</label><textarea id="bk-painPoints" rows="2">${esc(p.painPoints || '')}</textarea></div>
-        <div><label>Competitors they mentioned</label><textarea id="bk-competitors" rows="2">${esc(p.competitors || '')}</textarea></div>
-        <div><label>Questions they want answered</label><textarea id="bk-questions" rows="2"></textarea></div>
-        <div class="span-2"><label>Caller notes (tone, objections, anything Robert should know)</label><textarea id="bk-callerNotes" rows="3"></textarea></div>
+        <div><label>Goals</label><textarea id="bk-goals" rows="2">${esc(pb.goals || p.goals || '')}</textarea></div>
+        <div><label>Pain points</label><textarea id="bk-painPoints" rows="2">${esc(pb.painPoints || p.painPoints || '')}</textarea></div>
+        <div><label>Competitors they mentioned</label><textarea id="bk-competitors" rows="2">${esc(pb.competitors || p.competitors || '')}</textarea></div>
+        <div><label>Questions they want answered</label><textarea id="bk-questions" rows="2">${esc(pb.questions || '')}</textarea></div>
+        <div class="span-2"><label>Caller notes (tone, objections, anything ${esc(hostName)} should know)</label><textarea id="bk-callerNotes" rows="3">${esc(pb.callerNotes || '')}</textarea></div>
       </div>
 
-      <div class="consult-policy">
-        <p><strong>Read this to the customer:</strong> “The $250 consultation fee is non-refundable. If you need to reschedule or cancel, give us at least ${esc(s.changeNoticeHours)} hours' notice and the fee moves to your new time. Less notice, or a missed meeting, forfeits the fee. If you go ahead with a project, the $250 is credited toward the build.”</p>
+      ${
+        discovery
+          ? `<p class="meta">Free call. No payment and no fee policy. The customer gets a confirmation email and calendar invite right away. If it is a fit, book the $250 strategy consultation from the meeting room.</p>`
+          : `<div class="consult-policy">
+        <p><strong>Read this to the customer:</strong> “The $250 strategy consultation is a one-hour session with our technical architect. You get a written assessment and a recommended scope afterward. The fee is non-refundable. If you need to reschedule or cancel, give us at least ${esc(s.changeNoticeHours)} hours' notice and the fee moves to your new time. Less notice, or a missed meeting, forfeits the fee. If you go ahead with a qualifying project, the $250 is credited toward the build.”</p>
         <label class="consult-check"><input type="checkbox" id="bk-policy" /> I told the customer this policy and they agreed *</label>
       </div>
-      <label class="consult-check consult-paylink"><input type="checkbox" id="bk-sendpay" checked /> Email the customer the $250 pay link now (the slot is held until they pay)</label>
+      <label class="consult-check consult-paylink"><input type="checkbox" id="bk-sendpay" checked /> Email the customer the $250 pay link now (the slot is held until they pay)</label>`
+      }
       <p class="meta" id="bk-credit"></p>`,
       async () => {
         const id = $('bk-contact').value;
@@ -392,37 +513,60 @@
         if (!id) throw new Error('Choose a customer.');
         if (!slot) throw new Error('Pick a time.');
         if (!lookingFor) throw new Error('Fill in what the customer is looking for.');
-        if (!$('bk-policy').checked) throw new Error('policy_not_acknowledged');
+        const need = $('bk-need').value;
+        const budget = $('bk-budget').value;
+        const timeline = $('bk-timeline').value;
+        const decisionMaker = $('bk-decisionMaker').value;
+        if (!discovery) {
+          if (need !== 'yes') throw new Error('qualify_need');
+          if (!['yes', 'no'].includes(decisionMaker)) throw new Error('qualify_authority');
+          if (!timeline) throw new Error('qualify_urgency');
+          if (!budget) throw new Error('qualify_budget');
+          if (!$('bk-policy').checked) throw new Error('policy_not_acknowledged');
+        }
         const contact = contacts.find((c) => c.id === id);
         const email = $('bk-email').value.trim();
-        const sendPay = $('bk-sendpay').checked && Boolean(email);
+        const sendPay = !discovery && $('bk-sendpay').checked && Boolean(email);
+        const hints = discovery ? [] : qualifyHints(budget, timeline, decisionMaker, need);
         const ok = await crm().confirmDialog({
-          title: 'Book this consultation?',
+          title: discovery ? 'Book this discovery call?' : 'Book this strategy consultation?',
           sub: contactLabel(contact),
-          body: `<p><strong>${esc(fmt(slot, s.timezone))}</strong>${esc(customerTimeLabel(slot, contact))}</p>
-            <p>${esc(s.durationMin)} minutes with ${esc(s.hostName || 'Robert')}. ${
+          body: discovery
+            ? `<p><strong>${esc(fmt(slot, s.timezone))}</strong>${esc(customerTimeLabel(slot, contact))}</p>
+            <p>Free ${esc(dur)}-minute call, ${hostChoice === 'caller' ? 'you run it' : `with ${esc(hostName)}`}. ${
+              email
+                ? `Confirmation and calendar invite go to <strong>${esc(email)}</strong>.`
+                : '<span class="text-danger">No customer email.</span> They will not get a confirmation.'
+            }</p>`
+            : `<p><strong>${esc(fmt(slot, s.timezone))}</strong>${esc(customerTimeLabel(slot, contact))}</p>
+            <p>${esc(s.durationMin)} minutes with ${esc(hostName)}. ${
               sendPay
                 ? `The $250 pay link goes to <strong>${esc(email)}</strong>. The slot holds for up to ${esc(s.holdHours)} hours, then opens again if unpaid.`
                 : email
                   ? 'No pay link email. Copy the link from Upcoming and send it yourself.'
                   : '<span class="text-danger">No customer email.</span> Copy the pay link from Upcoming and send it yourself.'
             }</p>
-            <p>The customer agreed: $250 is non-refundable; changes need ${esc(s.changeNoticeHours)} hours' notice.</p>`,
+            <p>The customer agreed: $250 is non-refundable; changes need ${esc(s.changeNoticeHours)} hours' notice.</p>
+            ${hints.length ? `<p class="text-warn">Watch-outs for ${esc(hostName)}: ${esc(hints.join(' '))}</p>` : ''}`,
           confirmLabel: 'Book it',
         });
         if (!ok) return false;
         const services = [...document.querySelectorAll('input[name="bk-services"]:checked')].map((el) => el.value);
         const data = await call({
           action: 'bookConsultation',
+          kind,
+          host: hostChoice,
           contactId: id,
           startAt: slot,
           customerEmail: email,
           meetingMode: $('bk-mode').value,
           dialNumber: $('bk-dial').value.trim(),
           sendPayLink: sendPay,
-          policyAcknowledged: true,
+          policyAcknowledged: !discovery,
           brief: {
             lookingFor,
+            need,
+            superpower: $('bk-superpower').value,
             services,
             servicesOther: $('bk-servicesOther').value.trim(),
             currentWebsite: $('bk-currentWebsite').value.trim(),
@@ -440,14 +584,15 @@
           },
         });
         const c = data.consultation;
-        if (c.status === 'confirmed') crm().showToast('Booked and confirmed. $250 was already paid.');
+        if (discovery) crm().showToast(email ? 'Discovery call booked. Confirmation sent.' : 'Discovery call booked.');
+        else if (c.status === 'confirmed') crm().showToast('Booked and confirmed. $250 was already paid.');
         else if (sendPay) crm().showToast(data.payLinkEmail?.skipped ? 'Booked. Email is off, so copy the pay link.' : 'Booked. Pay link emailed.');
         else crm().showToast('Booked. Copy the pay link from Upcoming.');
         return c;
       },
       {
         wide: true,
-        submitLabel: 'Book consultation',
+        submitLabel: discovery ? 'Book discovery call' : 'Book strategy consultation',
         after: async () => {
           cal = null;
           if (document.getElementById('view-calendar') && !$('view-calendar').hidden) await renderCalendar();
@@ -483,9 +628,28 @@
       const paid = (crm().getBundle().activities || []).some(
         (a) => a.contactId === contact.id && a.type === 'payment' && a.meta?.kind === 'discovery_retainer_paid',
       );
-      $('bk-credit').textContent = paid ? 'This customer has a $250 payment on file. If it is unused, the booking confirms right away.' : '';
+      $('bk-credit').textContent =
+        paid && !discovery ? 'This customer has a $250 payment on file. If it is unused, the booking confirms right away.' : '';
       fillSlots();
     };
+    const fillFlags = () => {
+      const el = $('bk-flags');
+      if (!el) return;
+      const hints = qualifyHints($('bk-budget').value, $('bk-timeline').value, $('bk-decisionMaker').value, $('bk-need').value);
+      el.textContent = hints.length ? `Watch-outs (shown to ${hostName}): ${hints.join(' ')}` : '';
+    };
+    const tickSuperpower = () => {
+      const row = superpowers.find(([id]) => id === $('bk-superpower').value);
+      const boxes = [...document.querySelectorAll('input[name="bk-services"]')];
+      if (!row || !Array.isArray(row[2]) || boxes.some((b) => b.checked)) return;
+      boxes.forEach((b) => {
+        if (row[2].includes(b.value)) b.checked = true;
+      });
+    };
+    ['bk-budget', 'bk-timeline', 'bk-decisionMaker', 'bk-need'].forEach((elId) => $(elId).addEventListener('change', fillFlags));
+    $('bk-superpower').addEventListener('change', tickSuperpower);
+    $('bk-switch').addEventListener('click', () => reopen({kind: discovery ? 'strategy' : 'discovery'}));
+    if ($('bk-host')) $('bk-host').addEventListener('change', (e) => reopen({host: e.target.value}));
     $('bk-day').addEventListener('change', fillSlots);
     $('bk-contact').addEventListener('change', fillContact);
     $('bk-find').addEventListener('input', (e) => {
@@ -502,6 +666,8 @@
       }
     });
     fillContact();
+    fillFlags();
+    tickSuperpower();
   }
 
   /* ---------- consultation detail ---------- */
@@ -541,6 +707,8 @@
     }
     const rows = [
       ['Looking for', b.lookingFor],
+      ['Superpower first', labelOf(s.superpowers, b.superpower)],
+      ['Real need', {yes: 'Yes, confirmed', unsure: 'Not sure yet', no: 'No'}[b.need] || ''],
       ['Services', [...(b.services || []).map((id) => labelOf(s.services, id)), b.servicesOther].filter(Boolean).join(', ')],
       ['Current site', b.currentWebsite],
       ['Site problems', b.websiteIssues],
@@ -578,7 +746,10 @@
           .map((x) => `<div><span>${esc(x.name)}</span><strong>${esc([x.rate ? (/^\d/.test(x.rate) ? '$' + x.rate : x.rate) : '', x.unit ? '/ ' + x.unit : ''].filter(Boolean).join(' ') || '—')}</strong></div>`)
           .join('')}</div></section>`
       : '';
-    return `<section class="profile-section"><p class="section-kicker">What they want from us</p>${rows.length ? kv(rows) : '<p class="meta">No brief.</p>'}</section>
+    const flags = (c.flags || []).length
+      ? `<p class="text-warn consult-flags">Watch-outs: ${esc(c.flags.join(' '))}</p>`
+      : '';
+    return `<section class="profile-section"><p class="section-kicker">What they want from us</p>${flags}${rows.length ? kv(rows) : '<p class="meta">No brief.</p>'}</section>
       <section class="profile-section"><p class="section-kicker">The business</p>${kv(biz)}</section>
       ${servicesHtml}`;
   }
@@ -611,16 +782,17 @@
     const owner = isOwner();
     const live = ['held', 'confirmed', 'in_progress'].includes(c.status) && canChange(c);
     const note = changeNote(c);
+    const discovery = c.kind === 'discovery';
     crm().openDrawer(
-      `Consultation · ${c.company || c.contactName || 'Customer'}`,
-      `<div class="profile-head">${statusChip(c.status)}<span class="meta">${esc(fmt(c.startAt, s.timezone))} – ${esc(fmt(c.endAt, s.timezone, {date: false, zone: false}))}</span></div>
+      `${discovery ? 'Discovery call' : 'Strategy consultation'} · ${c.company || c.contactName || 'Customer'}`,
+      `<div class="profile-head">${statusChip(c.status)}${kindChip(c)}<span class="meta">${esc(fmt(c.startAt, s.timezone))} – ${esc(fmt(c.endAt, s.timezone, {date: false, zone: false}))}</span></div>
       ${c.customerWhen && c.customerTimezone !== s.timezone ? `<p class="meta">Their time: ${esc(c.customerWhen)}</p>` : ''}
       ${c.status === 'held' ? `<p class="meta">Held until ${esc(fmt(c.holdUntil, s.timezone))}. Opens again if the $250 is not paid by then.</p>` : ''}
       ${note ? `<p class="meta">${note}${c.changeLocked && !owner ? '. Ask Robert if the customer needs to change.' : ''}</p>` : ''}
       ${c.feeForfeited ? '<p class="text-danger">Late cancel: $250 fee forfeited.</p>' : ''}
       ${c.needsReschedule ? '<p class="text-danger">Paid after the hold expired and the slot was taken. Reschedule, then it confirms.</p>' : ''}
       <div class="drawer-actions profile-actions">
-        ${owner && ['confirmed', 'in_progress', 'completed', 'no_show'].includes(c.status) ? `<button type="button" class="btn btn-primary" data-consult-room="${esc(c.id)}">Meeting room</button>` : ''}
+        ${canRunRoom(c) && ['confirmed', 'in_progress', 'completed', 'no_show'].includes(c.status) ? `<button type="button" class="btn btn-primary" data-consult-room="${esc(c.id)}">Meeting room</button>` : ''}
         ${c.meetingMode === 'video' && c.meetingUrl && live ? `<a class="btn" href="${esc(c.meetingUrl)}" target="_blank" rel="noopener">Join video</a>` : ''}
         ${c.status === 'held' && c.payUrl ? `<button type="button" class="btn" data-consult-paylink="${esc(c.id)}">Copy pay link</button>` : ''}
         ${owner && (c.status === 'held' || c.status === 'expired') ? `<button type="button" class="btn" data-consult-markpaid="${esc(c.id)}">Mark paid</button>` : ''}
@@ -632,12 +804,14 @@
           <div><span>How</span><strong>${esc(c.meetingMode === 'phone' ? 'Phone call' : 'Video call')}</strong></div>
           ${c.meetingMode === 'video' && c.meetingUrl ? `<div><span>Link</span><strong><a href="${esc(c.meetingUrl)}" target="_blank" rel="noopener">${esc(c.meetingUrl.replace(/^https?:\/\//, ''))}</a></strong></div>` : ''}
           ${c.dialNumber ? `<div><span>Number</span><strong>${esc(c.dialNumber)}</strong></div>` : ''}
-          <div><span>Paid</span><strong>${c.paid ? 'Yes · $250' : 'Not yet'}</strong></div>
+          <div><span>Runs it</span><strong>${esc(c.hostName || 'Robert')}</strong></div>
+          ${discovery ? '<div><span>Fee</span><strong>Free</strong></div>' : `<div><span>Paid</span><strong>${c.paid ? 'Yes · $250' : 'Not yet'}</strong></div>`}
           <div><span>Booked by</span><strong>${esc(c.bookedBy?.name || '—')}</strong></div>
+          ${c.assessment ? `<div><span>Assessment</span><strong>Sent ${esc(fmt(c.assessment.sentAt, s.timezone, {zone: false}))} to ${esc(c.assessment.to)}</strong></div>` : ''}
         </div>
       </section>
       ${briefHtml(c, liveContact)}
-      ${c.notes && (c.notes.summary || c.notes.live) && owner ? `<section class="profile-section"><p class="section-kicker">Meeting notes</p><p class="profile-notes">${esc(c.notes.summary || '')}</p>${c.notes.live ? `<pre class="data-pre">${esc(c.notes.live)}</pre>` : ''}</section>` : ''}
+      ${c.notes && (c.notes.summary || c.notes.live) && canRunRoom(c) ? `<section class="profile-section"><p class="section-kicker">Meeting notes</p><p class="profile-notes">${esc(c.notes.summary || '')}</p>${c.notes.live ? `<pre class="data-pre">${esc(c.notes.live)}</pre>` : ''}</section>` : ''}
       ${historyHtml(c)}
       ${live ? `<div class="drawer-actions profile-danger"><button type="button" class="btn btn-ghost btn-danger-ghost" data-consult-cancel="${esc(c.id)}">Cancel consultation</button></div>` : ''}`,
     );
@@ -839,6 +1013,9 @@
         <div><label>Unpaid hold (hours)</label><input id="st-hold" type="number" min="1" max="72" value="${esc(s.holdHours)}" /></div>
         <div><label>Book up to (days ahead)</label><input id="st-horizon" type="number" min="7" max="120" value="${esc(s.horizonDays)}" /></div>
         <div><label>Change notice required (hours)</label><input id="st-change" type="number" min="1" max="168" value="${esc(s.changeNoticeHours)}" /></div>
+        <div><label>Free discovery call length (min)</label><input id="st-ddur" type="number" min="10" max="30" step="5" value="${esc(s.discoveryDurationMin || 15)}" /></div>
+        <div><label>Buffer between discovery calls (min)</label><input id="st-dbuf" type="number" min="0" max="60" step="5" value="${esc(s.discoveryBufferMin ?? 15)}" /></div>
+        <div><label>Max discovery calls per day (per host)</label><input id="st-dmax" type="number" min="1" max="16" value="${esc(s.discoveryMaxPerDay || 6)}" /></div>
         <div class="span-2"><label>Days</label><div class="consult-checks">${days
           .map(([n, l]) => `<label class="consult-check"><input type="checkbox" name="st-days" value="${n}"${(s.weekdays || []).includes(n) ? ' checked' : ''} /> ${l}</label>`)
           .join('')}</div></div>
@@ -876,6 +1053,9 @@
             holdHours: Number($('st-hold').value),
             horizonDays: Number($('st-horizon').value),
             changeNoticeHours: Number($('st-change').value),
+            discoveryDurationMin: Number($('st-ddur').value),
+            discoveryBufferMin: Number($('st-dbuf').value),
+            discoveryMaxPerDay: Number($('st-dmax').value),
             weekdays: [...document.querySelectorAll('input[name="st-days"]:checked')].map((el) => Number(el.value)),
             ownerEmail: $('st-email').value,
             digestTime: $('st-digest').value,
@@ -935,15 +1115,20 @@
     const s = settings();
     const n = c.notes || {};
     const closed = ['completed', 'no_show'].includes(c.status);
-    const editable = isOwner() && !['canceled', 'expired'].includes(c.status);
+    const editable = canRunRoom(c) && !['canceled', 'expired'].includes(c.status);
+    const discovery = c.kind === 'discovery';
+    const ro = editable ? '' : 'readonly';
+    const allowed = (discovery ? s.discoveryOutcomes : s.strategyOutcomes) || [];
+    const outcomes = (s.outcomes || []).filter(([id]) => !allowed.length || allowed.includes(id));
+    const canAssess = !discovery && isOwner() && ['in_progress', 'completed'].includes(c.status);
     const callNotes = room.callNotes || [];
-    $('consult-title').textContent = c.company || c.contactName || 'Consultation';
+    $('consult-title').textContent = `${discovery ? 'Discovery call' : 'Strategy consultation'} · ${c.company || c.contactName || 'Customer'}`;
     $('consult-sub').textContent = `${fmt(c.startAt, s.timezone)} – ${fmt(c.endAt, s.timezone, {date: false, zone: false})}${
       c.customerWhen && c.customerTimezone !== s.timezone ? ` · their time ${c.customerWhen}` : ''
     }`;
     host.innerHTML = `
       <div class="consult-room-bar panel">
-        ${statusChip(c.status)}
+        ${statusChip(c.status)}${kindChip(c)}
         ${c.meetingMode === 'video' && c.meetingUrl ? `<a class="btn btn-primary" href="${esc(c.meetingUrl)}" target="_blank" rel="noopener" id="room-join">Join video</a>` : ''}
         ${c.dialNumber ? `<a class="btn" href="tel:${esc(String(c.dialNumber).replace(/[^\d+]/g, ''))}">Call ${esc(c.dialNumber)}</a>` : ''}
         ${c.status === 'confirmed' && editable ? '<button type="button" class="btn" id="room-start">Start meeting</button>' : ''}
@@ -965,16 +1150,24 @@
         </div>
         <div class="consult-room-notes panel">
           <label for="rn-live">Live notes <span class="meta">(saves as you type)</span></label>
-          <textarea id="rn-live" rows="14" ${editable ? '' : 'readonly'} placeholder="Type while you talk. Everything here lands on their profile.">${esc(n.live || '')}</textarea>
+          <textarea id="rn-live" rows="14" ${ro} placeholder="Type while you talk. Everything here lands on their profile.">${esc(n.live || '')}</textarea>
           <div class="form-grid two">
-            <div class="span-2"><label>Summary (one or two lines)</label><textarea id="rn-summary" rows="2" ${editable ? '' : 'readonly'}>${esc(n.summary || '')}</textarea></div>
-            <div><label>What they need</label><textarea id="rn-needs" rows="3" ${editable ? '' : 'readonly'}>${esc(n.needs || '')}</textarea></div>
-            <div><label>Concerns / objections</label><textarea id="rn-objections" rows="3" ${editable ? '' : 'readonly'}>${esc(n.objections || '')}</textarea></div>
-            <div><label>Recommended package</label><select id="rn-package" class="stage-select" ${editable ? '' : 'disabled'}>${options(PACKAGES, n.recommendedPackage || '')}</select></div>
-            <div><label>Estimate ($)</label><input id="rn-estimate" type="number" min="0" step="50" value="${esc(n.estimate || '')}" ${editable ? '' : 'readonly'} /></div>
-            <div class="span-2"><label>Next steps</label><textarea id="rn-nextSteps" rows="2" ${editable ? '' : 'readonly'}>${esc(n.nextSteps || '')}</textarea></div>
-            <div><label>Follow up on</label><input id="rn-followUp" type="date" value="${esc(n.followUp || '')}" ${editable ? '' : 'readonly'} /></div>
-            <div><label>Outcome</label><select id="rn-outcome" class="stage-select" ${editable ? '' : 'disabled'}>${options([['', 'Choose when done'], ...(s.outcomes || [])], n.outcome || '')}</select></div>
+            <div class="span-2"><label>Summary (one or two lines)${discovery ? '' : ' · goes in the assessment'}</label><textarea id="rn-summary" rows="2" ${ro}>${esc(n.summary || '')}</textarea></div>
+            ${discovery ? '' : `<div class="span-2"><label>Where they are today (current state)</label><textarea id="rn-currentState" rows="2" ${ro}>${esc(n.currentState || '')}</textarea></div>`}
+            <div><label>What they need</label><textarea id="rn-needs" rows="3" ${ro}>${esc(n.needs || '')}</textarea></div>
+            <div><label>Concerns / objections</label><textarea id="rn-objections" rows="3" ${ro}>${esc(n.objections || '')}</textarea></div>
+            ${
+              discovery
+                ? ''
+                : `<div><label>Recommended package</label><select id="rn-package" class="stage-select" ${editable ? '' : 'disabled'}>${options(PACKAGES, n.recommendedPackage || '')}</select></div>
+            <div><label>Estimate ($)</label><input id="rn-estimate" type="number" min="0" step="50" value="${esc(n.estimate || '')}" ${ro} /></div>
+            <div class="span-2"><label>Recommended scope (what we would build)</label><textarea id="rn-scope" rows="3" ${ro}>${esc(n.scope || '')}</textarea></div>
+            <div><label>Investment note (range, phases)</label><input id="rn-investmentNote" value="${esc(n.investmentNote || '')}" ${ro} placeholder="e.g. $4,500–$6,000 in two phases" /></div>
+            <div><label>Timeframe</label><input id="rn-timeframe" value="${esc(n.timeframe || '')}" ${ro} placeholder="e.g. 4–6 weeks" /></div>`
+            }
+            <div class="span-2"><label>Next steps</label><textarea id="rn-nextSteps" rows="2" ${ro}>${esc(n.nextSteps || '')}</textarea></div>
+            <div><label>Follow up on</label><input id="rn-followUp" type="date" value="${esc(n.followUp || '')}" ${ro} /></div>
+            <div><label>Outcome</label><select id="rn-outcome" class="stage-select" ${editable ? '' : 'disabled'}>${options([['', 'Choose when done'], ...outcomes], n.outcome || '')}</select></div>
           </div>
           ${
             editable
@@ -984,11 +1177,55 @@
                 </div>`
               : ''
           }
+          ${
+            closed && n.outcome === 'book_strategy'
+              ? `<div class="consult-next panel"><p><strong>Good fit.</strong> Book the $250 strategy consultation with ${esc(s.hostName || 'Robert')}. The brief carries over.</p><button type="button" class="btn btn-primary" id="room-book-strategy">Book strategy consultation</button></div>`
+              : ''
+          }
+          ${
+            closed && n.outcome === 'send_info'
+              ? `<div class="consult-next panel"><p><strong>Not ready yet.</strong> Send the info email and set the follow-up date.</p><button type="button" class="btn btn-primary" id="room-send-info">Send info email</button></div>`
+              : ''
+          }
+          ${
+            canAssess
+              ? `<div class="consult-next panel">
+                  <p class="section-kicker">Written assessment</p>
+                  <p class="meta">${
+                    c.assessment
+                      ? `Sent ${esc(fmt(c.assessment.sentAt, s.timezone, {zone: false}))} to ${esc(c.assessment.to)}.`
+                      : 'Emails the customer what we heard, the recommended scope, investment and next steps. You get a copy. Needs a summary, what they need, and the scope.'
+                  }</p>
+                  <div class="drawer-actions">
+                    <button type="button" class="btn" id="room-assess-preview">Preview</button>
+                    <button type="button" class="btn btn-primary" id="room-assess-send">${c.assessment ? 'Resend assessment' : 'Send assessment'}</button>
+                  </div>
+                </div>`
+              : ''
+          }
         </div>
       </div>`;
 
+    $('room-book-strategy')?.addEventListener('click', () => formBook({contactId: c.contactId, kind: 'strategy', superpower: c.brief?.superpower || ''}));
+    $('room-send-info')?.addEventListener('click', () => formSendInfo({contactId: c.contactId, reason: 'think'}));
     if (!editable) return;
-    const fields = ['rn-live', 'rn-summary', 'rn-needs', 'rn-objections', 'rn-package', 'rn-estimate', 'rn-nextSteps', 'rn-followUp', 'rn-outcome'];
+    $('room-assess-preview')?.addEventListener('click', previewAssessment);
+    $('room-assess-send')?.addEventListener('click', sendAssessment);
+    const fields = [
+      'rn-live',
+      'rn-summary',
+      'rn-currentState',
+      'rn-needs',
+      'rn-objections',
+      'rn-package',
+      'rn-estimate',
+      'rn-scope',
+      'rn-investmentNote',
+      'rn-timeframe',
+      'rn-nextSteps',
+      'rn-followUp',
+      'rn-outcome',
+    ];
     fields.forEach((fid) => {
       const el = $(fid);
       el?.addEventListener('input', markDirty);
@@ -1006,6 +1243,10 @@
     return {
       live: $('rn-live')?.value || '',
       summary: $('rn-summary')?.value || '',
+      currentState: $('rn-currentState')?.value || '',
+      scope: $('rn-scope')?.value || '',
+      investmentNote: $('rn-investmentNote')?.value || '',
+      timeframe: $('rn-timeframe')?.value || '',
       needs: $('rn-needs')?.value || '',
       objections: $('rn-objections')?.value || '',
       recommendedPackage: $('rn-package')?.value || '',
@@ -1069,7 +1310,21 @@
   }
 
   function restoreNotes(n) {
-    const map = {live: 'rn-live', summary: 'rn-summary', needs: 'rn-needs', objections: 'rn-objections', recommendedPackage: 'rn-package', estimate: 'rn-estimate', nextSteps: 'rn-nextSteps', followUp: 'rn-followUp', outcome: 'rn-outcome'};
+    const map = {
+      live: 'rn-live',
+      summary: 'rn-summary',
+      currentState: 'rn-currentState',
+      needs: 'rn-needs',
+      objections: 'rn-objections',
+      recommendedPackage: 'rn-package',
+      estimate: 'rn-estimate',
+      scope: 'rn-scope',
+      investmentNote: 'rn-investmentNote',
+      timeframe: 'rn-timeframe',
+      nextSteps: 'rn-nextSteps',
+      followUp: 'rn-followUp',
+      outcome: 'rn-outcome',
+    };
     Object.entries(map).forEach(([key, fid]) => {
       if ($(fid)) $(fid).value = n[key] || '';
     });
@@ -1107,6 +1362,99 @@
     } catch (e) {
       crm().showToast(say(e));
     }
+  }
+
+  async function previewAssessment() {
+    if (!room) return;
+    try {
+      const r = await call({action: 'previewAssessment', id: room.consultation.id, notes: readNotes()});
+      await crm().confirmDialog({
+        title: 'Assessment preview',
+        sub: `To ${r.to || 'no email on file'} · ${r.subject}`,
+        body: `<iframe class="consult-mail-preview" sandbox="" title="Assessment preview" srcdoc="${esc(r.html)}"></iframe>`,
+        confirmLabel: 'Close',
+      });
+    } catch (e) {
+      crm().showToast(say(e));
+    }
+  }
+
+  async function sendAssessment() {
+    if (!room) return;
+    const c = room.consultation;
+    const notes = readNotes();
+    if (!notes.summary.trim() || !notes.needs.trim() || !notes.scope.trim()) {
+      crm().showToast(say('assessment_incomplete'));
+      return;
+    }
+    const to = c.customerEmail || room.contact?.email || '';
+    const ok = await crm().confirmDialog({
+      title: c.assessment ? 'Resend the written assessment?' : 'Send the written assessment?',
+      sub: c.company || c.contactName || '',
+      body: `<p>Goes to <strong>${esc(to || 'no email on file')}</strong>. You get a copy at ${esc(settings().ownerEmail || '')}.</p>
+        <p>Check it with Preview first. The customer reads this as our recommendation.</p>`,
+      confirmLabel: c.assessment ? 'Resend' : 'Send',
+    });
+    if (!ok) return;
+    clearTimeout(roomTimer);
+    try {
+      const r = await call({action: 'sendAssessment', id: c.id, notes, resend: Boolean(c.assessment)});
+      room.consultation = {...room.consultation, ...(r.consultation || {})};
+      roomDirty = false;
+      crm().showToast(r.mail?.skipped ? 'Email is off on the bridge. Assessment logged, not sent.' : `Assessment sent to ${r.consultation?.assessment?.to || to}`);
+      renderRoom();
+    } catch (e) {
+      crm().showToast(say(e));
+    }
+  }
+
+  const INFO_FOLLOW_UP_DAYS = {email_me: 3, no_budget: 60, think: 7, too_busy: 14, general: 7};
+
+  function addDays(days) {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  async function formSendInfo({contactId = '', reason = 'email_me'} = {}) {
+    if (!cal) await loadCalendar().catch(() => null);
+    const s = settings();
+    const contact = (crm().getBundle().contacts || []).find((c) => c.id === contactId);
+    if (!contact) {
+      crm().showToast('Open a customer first.');
+      return;
+    }
+    const reasons = s.infoReasons || Object.keys(INFO_FOLLOW_UP_DAYS).map((id) => [id, id]);
+    const pick = reasons.some(([id]) => id === reason) ? reason : 'email_me';
+    crm().openForm(
+      'Send info email',
+      `${contactLabel(contact)} · one email, then a follow-up date`,
+      `<div class="form-grid two">
+        <div class="span-2"><label>Email *</label><input id="si-email" type="email" value="${esc(contact.email || contact.profile?.dmEmail || '')}" /></div>
+        <div><label>Why they want info</label><select id="si-reason" class="stage-select">${options(reasons, pick)}</select></div>
+        <div><label>Follow up on</label><input id="si-follow" type="date" value="${esc(addDays(INFO_FOLLOW_UP_DAYS[pick] || 7))}" /></div>
+        <div class="span-2"><label>What they care about (optional, one line in the email)</label><input id="si-focus" maxlength="200" placeholder="e.g. getting more calls from Google" /></div>
+      </div>
+      <p class="meta">The email explains what Bonsai Solutions does, how the free discovery call works, and offers a one-reply opt-out. The follow-up date lands on the profile.</p>`,
+      async () => {
+        const email = $('si-email').value.trim();
+        if (!email) throw new Error('customer_email_required');
+        const r = await call({
+          action: 'sendInfoEmail',
+          contactId,
+          email,
+          reason: $('si-reason').value,
+          followUpOn: $('si-follow').value,
+          focus: $('si-focus').value.trim(),
+        });
+        crm().showToast(r.skipped ? `Email is off on the bridge. Logged; follow up ${r.followUpOn}.` : `Info sent to ${r.to}. Follow up ${r.followUpOn}.`);
+        return r;
+      },
+      {submitLabel: 'Send info email'},
+    );
+    $('si-reason').addEventListener('change', (e) => {
+      $('si-follow').value = addDays(INFO_FOLLOW_UP_DAYS[e.target.value] || 7);
+    });
   }
 
   window.addEventListener('beforeunload', (e) => {
@@ -1181,6 +1529,10 @@
       formBook({startAt: el.dataset.calBook});
     } else if ((el = hit('[data-book-consult]'))) {
       formBook({contactId: el.dataset.bookConsult});
+    } else if ((el = hit('[data-book-discovery]'))) {
+      formBook({contactId: el.dataset.bookDiscovery, kind: 'discovery'});
+    } else if ((el = hit('[data-send-info]'))) {
+      formSendInfo({contactId: el.dataset.sendInfo});
     } else if ((el = hit('[data-consult-open]'))) {
       openConsult(el.dataset.consultOpen);
     } else if ((el = hit('[data-consult-room]'))) {
@@ -1199,6 +1551,8 @@
       removeBlock(el.dataset.calUnblock);
     } else if (t.id === 'btn-book-consult') {
       formBook({});
+    } else if (t.id === 'btn-book-discovery') {
+      formBook({kind: 'discovery'});
     } else if (t.id === 'btn-consult-settings') {
       formSettings();
     } else if (t.id === 'btn-consult-test') {
@@ -1218,5 +1572,5 @@
     if (name === 'consult' && !room) crm().showView('calendar');
   }
 
-  window.T3KNO_CAL = {renderCalendar, onShow, formBook, openConsult, openRoom, profileSection, handleDeepLink, sayError: say};
+  window.T3KNO_CAL = {renderCalendar, onShow, formBook, formSendInfo, openConsult, openRoom, profileSection, handleDeepLink, sayError: say};
 })();
