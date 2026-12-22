@@ -1215,7 +1215,10 @@
 .crm-app input[type="tel"],
 .crm-app input[type="url"],
 .crm-app input[type="number"],
-.crm-app #confirm-reason {
+.crm-app input[type="date"],
+.crm-app input[type="time"],
+.crm-app #confirm-reason,
+.crm-app #cx-reason {
   width: 100%;
   padding: 0.7rem 0.8rem;
   background: var(--surface-inset);
@@ -1306,4 +1309,331 @@
 #confirm-body {
   max-height: 50vh;
   overflow-y: auto;
+}
+
+/* Consultations */
+
+#calendar-body > .panel,
+.consult-room-bar,
+.consult-room-brief,
+.consult-room-notes {
+  padding: 1rem 1.15rem;
+}
+
+.consult-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  font-size: 0.82rem;
+  color: var(--mist);
+}
+
+.consult-rules strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.consult-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.consult-head .crm-subhead {
+  margin: 0;
+}
+
+.consult-week-nav {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.consult-list {
+  display: grid;
+}
+
+.consult-row {
+  display: grid;
+  grid-template-columns: 12rem 1fr auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.consult-row:last-child {
+  border-bottom: 0;
+}
+
+.consult-row.needs-attn {
+  border-left: 3px solid var(--danger);
+  padding-left: 0.6rem;
+}
+
+.consult-when,
+.consult-who {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.consult-who .meta,
+.consult-when .meta {
+  font-size: 0.78rem;
+  color: var(--mist);
+}
+
+.consult-chip {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.consult-held {
+  color: #d4a017;
+  border-color: color-mix(in srgb, #d4a017 45%, transparent);
+}
+
+.consult-confirmed,
+.consult-in_progress {
+  color: var(--jade-bright);
+  border-color: color-mix(in srgb, var(--jade-bright) 45%, transparent);
+}
+
+.consult-in_progress {
+  background: color-mix(in srgb, var(--jade-bright) 14%, transparent);
+}
+
+.consult-completed {
+  color: var(--ink);
+}
+
+.consult-no_show,
+.consult-expired {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.consult-canceled {
+  color: var(--mist);
+}
+
+.consult-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+}
+
+.consult-legend span {
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+
+.consult-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(7.5rem, 1fr));
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.consult-day {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  min-width: 7.5rem;
+}
+
+.consult-day-head {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mist);
+  padding: 0.2rem 0.1rem 0.35rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.consult-day.is-today .consult-day-head {
+  color: var(--jade-bright);
+  border-bottom-color: var(--jade-bright);
+}
+
+.consult-day-slots {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.slot {
+  display: grid;
+  gap: 0.05rem;
+  text-align: left;
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mist);
+  min-height: 2.3rem;
+}
+
+.slot span {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+}
+
+.slot strong {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.slot {
+  cursor: pointer;
+}
+
+.slot-open,
+.consult-legend .slot-open {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--jade-bright) 40%, transparent);
+}
+
+button.slot-open:hover {
+  background: color-mix(in srgb, var(--jade-bright) 14%, transparent);
+}
+
+.slot-held,
+.consult-legend .slot-held {
+  color: #d4a017;
+  border-color: color-mix(in srgb, #d4a017 55%, transparent);
+  background: color-mix(in srgb, #d4a017 10%, transparent);
+}
+
+.slot-confirmed,
+.consult-legend .slot-confirmed {
+  color: var(--ink);
+  border-color: var(--jade-bright);
+  background: color-mix(in srgb, var(--jade-bright) 22%, transparent);
+}
+
+.slot-buffer,
+.consult-legend .slot-buffer {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.slot-closed,
+.consult-legend .slot-closed {
+  opacity: 0.4;
+}
+
+.slot-day-closed {
+  min-height: 6rem;
+  place-content: center;
+  text-align: center;
+}
+
+.consult-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.consult-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.consult-check input {
+  width: auto;
+  margin: 0;
+}
+
+.consult-paylink {
+  margin-top: 0.75rem;
+}
+
+.consult-form-kicker {
+  margin: 1.1rem 0 0.5rem;
+}
+
+#bk-find {
+  margin-bottom: 0.35rem;
+}
+
+.consult-room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.consult-room-bar #room-saved {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--mist);
+}
+
+.consult-room-tip {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--mist);
+}
+
+.consult-room {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.consult-room-brief {
+  max-height: calc(100vh - 12rem);
+  overflow-y: auto;
+}
+
+.consult-room-brief .profile-section:first-child {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.consult-room-notes #rn-live {
+  min-height: 16rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .consult-room {
+    grid-template-columns: 1fr;
+  }
+  .consult-room-brief {
+    max-height: none;
+  }
+  .consult-row {
+    grid-template-columns: 1fr auto;
+  }
+  .consult-row .pay-row-actions {
+    grid-column: 1 / -1;
+  }
 }

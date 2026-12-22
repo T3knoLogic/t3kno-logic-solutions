@@ -89,6 +89,7 @@
           <div class="nav-group">
             <p class="nav-group-title">Customers</p>
             <button type="button" class="nav-btn" data-view="contacts" data-roles="owner,sales,delivery">Customers<small>Profiles, retention, follow-ups</small></button>
+            <button type="button" class="nav-btn" data-view="calendar" data-roles="owner,sales">Consultations<small>$250 calendar and meeting room</small></button>
             <button type="button" class="nav-btn" data-view="pipeline" data-roles="owner,sales,delivery">Pipeline<small>Inquiry to retainer</small></button>
             <button type="button" class="nav-btn" data-view="deals" data-roles="owner,sales,delivery">Scopes<small>Deals and estimates</small></button>
             <button type="button" class="nav-btn" data-view="activity" data-roles="owner,sales,delivery">Activity<small>Notes, edits, stage changes</small></button>
@@ -181,6 +182,31 @@
             <tbody></tbody>
           </table>
         </div>
+      </section>
+
+      <section id="view-calendar" class="crm-view" hidden>
+        <div class="crm-toolbar">
+          <div>
+            <h2 class="crm-view-title">Consultations</h2>
+            <p class="crm-view-sub">$250 discovery meetings with Robert. Pick an open slot; the calendar refuses double-booking.</p>
+          </div>
+          <div class="crm-toolbar-actions">
+            <button type="button" class="btn btn-ghost" id="btn-consult-test" hidden>Test briefing email</button>
+            <button type="button" class="btn btn-ghost" id="btn-consult-settings" hidden>Settings</button>
+            <button type="button" class="btn btn-primary" id="btn-book-consult">Book consultation</button>
+          </div>
+        </div>
+        <div id="calendar-body" class="desk-stack"></div>
+      </section>
+
+      <section id="view-consult" class="crm-view" hidden>
+        <div class="crm-toolbar">
+          <div>
+            <h2 class="crm-view-title" id="consult-title">Meeting room</h2>
+            <p class="crm-view-sub" id="consult-sub"></p>
+          </div>
+        </div>
+        <div id="consult-body" class="desk-stack"></div>
       </section>
 
       <section id="view-deals" class="crm-view" hidden>
@@ -402,5 +428,6 @@
 
   <script src="crm.js"></script>
   <script src="crm-desk.js"></script>
+  <script src="crm-calendar.js"></script>
 </body>
 </html>

@@ -253,6 +253,7 @@
     if (name === 'payments') renderPayments();
     if (name === 'activity') renderActivity();
     if (name === 'data') renderData();
+    window.T3KNO_CAL?.onShow(name);
     const desk = window.T3KNO_DESK;
     if (desk) {
       if (name === 'today') desk.renderToday();
@@ -274,6 +275,7 @@
       invoices: listed.invoices || [],
       subscriptions: listed.subscriptions || [],
       onboardings: listed.onboardings || [],
+      consultations: listed.consultations || [],
       stats: listed.stats || null,
       stages: listed.stages || [],
       mailConfigured: Boolean(listed.mailConfigured),
@@ -281,7 +283,12 @@
     if (listed.actor) setActor(listed.actor);
     applyNav();
     showView(view);
+    if (!deepLinkHandled) {
+      deepLinkHandled = true;
+      window.T3KNO_CAL?.handleDeepLink();
+    }
   }
+  let deepLinkHandled = false;
 
   function moneyCents(cents) {
     return money((Number(cents) || 0) / 100);
@@ -940,9 +947,12 @@
         ${can('calls') && c.phone && !c.doNotCall ? `<button type="button" class="btn btn-primary" data-call-contact="${escapeHtml(c.id)}">Call</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-edit-contact="${escapeHtml(c.id)}">Edit profile</button>` : ''}
         ${c.kind === 'prospect' && canEdit ? `<button type="button" class="btn" data-promote-contact="${escapeHtml(c.id)}">Make client</button>` : ''}
+        ${canEdit ? `<button type="button" class="btn" data-book-consult="${escapeHtml(c.id)}">Book consultation</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-new-deal-for="${escapeHtml(c.id)}">New scope</button>` : ''}
         <button type="button" class="btn" data-add-note-contact="${escapeHtml(c.id)}">Add note</button>
       </div>
+
+      ${window.T3KNO_CAL ? window.T3KNO_CAL.profileSection(c.id) : ''}
 
       <section class="profile-section">
         <p class="section-kicker">Business</p>
@@ -1115,7 +1125,8 @@
       contact_not_found: 'That profile no longer exists. Refresh and try again.',
       forbidden: 'Your role cannot do that.',
     };
-    return known[msg] || msg;
+    if (known[msg]) return known[msg];
+    return window.T3KNO_CAL ? window.T3KNO_CAL.sayError(msg) : msg;
   }
 
   function confirmDialog({title, sub = '', body = '', confirmLabel = 'Confirm', danger = false, typeToConfirm = ''}) {
