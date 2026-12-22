@@ -41,25 +41,23 @@
           <span class="brand-mark" aria-hidden="true">
             <img src="../assets/brand-mark.jpg" alt="" width="42" height="42" decoding="async" />
           </span>
-          <span>
+          <span class="brand-text">
             <span class="brand-name">Solutions desk</span>
-            <span class="brand-sub">Pipeline · call desk · finder · people</span>
+            <span class="brand-sub">T3kNo-Logic CRM</span>
           </span>
         </button>
-        <nav class="nav-desktop crm-nav" id="crm-nav" hidden>
-          <button type="button" class="nav-btn is-active" data-view="today" data-roles="owner,sales,delivery,hr">Today</button>
-          <button type="button" class="nav-btn" data-view="pipeline" data-roles="owner,sales,delivery">Pipeline</button>
-          <button type="button" class="nav-btn" data-view="contacts" data-roles="owner,sales,delivery">Contacts</button>
-          <button type="button" class="nav-btn" data-view="deals" data-roles="owner,sales,delivery">Scopes</button>
-          <button type="button" class="nav-btn" data-view="payments" data-roles="owner,sales">Payments</button>
-          <button type="button" class="nav-btn" data-view="activity" data-roles="owner,sales,delivery">Activity</button>
-          <button type="button" class="nav-btn" data-view="calls" data-roles="owner,sales">Calls</button>
-          <button type="button" class="nav-btn" data-view="finder" data-roles="owner,sales">Finder</button>
-          <button type="button" class="nav-btn" data-view="outreach" data-roles="owner,sales">Call desk</button>
-          <button type="button" class="nav-btn" data-view="people" data-roles="owner,hr">People</button>
-          <button type="button" class="nav-btn" data-view="me" data-roles="owner,sales,delivery,hr">Me</button>
-          <button type="button" class="nav-btn" data-view="data" data-roles="owner">Data</button>
-        </nav>
+        <button type="button" class="nav-trigger" id="nav-trigger" aria-expanded="false" aria-controls="nav-drawer" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h10" />
+          </svg>
+          <span class="nav-trigger-label">
+            <span class="nav-trigger-kicker">Section</span>
+            <span id="nav-current">Today</span>
+          </span>
+          <svg class="nav-trigger-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
         <div class="header-actions">
           <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme" title="Toggle light / dark">
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
@@ -76,6 +74,47 @@
         </div>
       </div>
     </header>
+
+    <div class="nav-drawer" id="nav-drawer" hidden>
+      <div class="nav-drawer-panel" role="dialog" aria-modal="true" aria-label="CRM sections">
+        <div class="nav-drawer-head">
+          <p class="section-kicker">Solutions desk</p>
+          <button type="button" class="icon-btn" id="nav-drawer-close" aria-label="Close sections">×</button>
+        </div>
+        <nav class="crm-nav" id="crm-nav">
+          <div class="nav-group">
+            <p class="nav-group-title">Start</p>
+            <button type="button" class="nav-btn is-active" data-view="today" data-roles="owner,sales,delivery,hr">Today<small>Queue, scripts, drafts</small></button>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Customers</p>
+            <button type="button" class="nav-btn" data-view="contacts" data-roles="owner,sales,delivery">Customers<small>Profiles, retention, follow-ups</small></button>
+            <button type="button" class="nav-btn" data-view="pipeline" data-roles="owner,sales,delivery">Pipeline<small>Inquiry to retainer</small></button>
+            <button type="button" class="nav-btn" data-view="deals" data-roles="owner,sales,delivery">Scopes<small>Deals and estimates</small></button>
+            <button type="button" class="nav-btn" data-view="activity" data-roles="owner,sales,delivery">Activity<small>Notes, edits, stage changes</small></button>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Outreach</p>
+            <button type="button" class="nav-btn" data-view="outreach" data-roles="owner,sales">Call desk<small>One call at a time</small></button>
+            <button type="button" class="nav-btn" data-view="calls" data-roles="owner,sales">Calls<small>Your line and call log</small></button>
+            <button type="button" class="nav-btn" data-view="finder" data-roles="owner,sales">Finder<small>Find local businesses</small></button>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Money</p>
+            <button type="button" class="nav-btn" data-view="payments" data-roles="owner,sales">Payments<small>Invoices and SaaS</small></button>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Team</p>
+            <button type="button" class="nav-btn" data-view="people" data-roles="owner,hr">People<small>Directory, time, pay runs</small></button>
+            <button type="button" class="nav-btn" data-view="me" data-roles="owner,sales,delivery,hr">Me<small>Your time and Voice account</small></button>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Admin</p>
+            <button type="button" class="nav-btn" data-view="data" data-roles="owner">Data<small>Export and import</small></button>
+          </div>
+        </nav>
+      </div>
+    </div>
 
     <main class="wrap crm-main">
       <!-- Auth -->
@@ -115,25 +154,27 @@
       <section id="view-contacts" class="crm-view" hidden>
         <div class="crm-toolbar">
           <div>
-            <h2 class="crm-view-title">Contacts</h2>
-            <p class="crm-view-sub">Clients &amp; leads — full record access</p>
+            <h2 class="crm-view-title">Customers</h2>
+            <p class="crm-view-sub">Every business profile, who we've called, and who needs a follow-up</p>
           </div>
           <div class="crm-toolbar-actions">
-            <button type="button" class="btn" id="btn-new-prospect" data-bill>Add prospect</button>
-            <button type="button" class="btn btn-primary" id="btn-new-contact-2" data-bill>Add client</button>
+            <input type="search" id="customer-search" placeholder="Search name, phone, city, service…" />
+            <button type="button" class="btn btn-primary" id="btn-new-profile" data-bill>New profile</button>
           </div>
         </div>
+        <div class="crm-stats customer-stats" id="customer-stats"></div>
+        <div class="finder-filters customer-filters" id="customer-filters" role="group" aria-label="Customer filters"></div>
         <div class="panel table-wrap">
           <table class="crm-table" id="contacts-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Kind</th>
-                <th>Email</th>
+                <th>Business</th>
+                <th>Status</th>
                 <th>Phone</th>
-                <th>Company</th>
-                <th>Source</th>
-                <th>Updated</th>
+                <th>Location</th>
+                <th>Calls</th>
+                <th>Follow-up</th>
+                <th></th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -333,6 +374,28 @@
         <button type="button" class="icon-btn" id="form-close" aria-label="Close">×</button>
       </div>
       <div class="modal-body" id="form-body"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop confirm-backdrop" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <div class="modal confirm-modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="confirm-title">Confirm</h3>
+          <p id="confirm-sub"></p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="confirm-body"></div>
+        <div id="confirm-type-wrap" hidden>
+          <label for="confirm-type" id="confirm-type-label">Type the name to confirm</label>
+          <input type="text" id="confirm-type" autocomplete="off" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="confirm-ok">Confirm</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -646,6 +646,28 @@
     `;
   }
 
+  function bookContactForCard(card) {
+    const contacts = crm().getBundle().contacts || [];
+    if (card.contactId) {
+      const byId = contacts.find((c) => c.id === card.contactId);
+      if (byId) return byId;
+    }
+    const phone = digits(card.phone);
+    return (phone && contacts.find((c) => digits(c.phone).slice(-10) === phone.slice(-10))) || null;
+  }
+
+  function calledCell(card) {
+    const contact = bookContactForCard(card);
+    if (!contact) return '<span class="meta">New</span>';
+    const s = contact.callSummary || {};
+    const count = Number(s.count) || 0;
+    if (contact.doNotCall) return '<span class="status-chip dnc">Do not call</span>';
+    if (!count) return `<button type="button" class="link-btn" data-open-contact="${esc(contact.id)}">On file · not called</button>`;
+    const label = (DISPOSITIONS.find(([id]) => id === s.lastDisposition) || [null, s.lastDisposition || 'Logged'])[1];
+    const when = s.lastAt ? new Date(s.lastAt).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) : '';
+    return `<button type="button" class="link-btn called-chip" data-open-contact="${esc(contact.id)}">Called ${count}× · ${esc(label)}${when ? ' · ' + esc(when) : ''}</button>`;
+  }
+
   function finderResultsTable(cards) {
     const list = cards || [];
     if (!list.length) return '';
@@ -665,15 +687,16 @@
           <td><strong>${esc(card.name)}</strong><div class="meta">${esc(card.address || card.trade || '')}</div></td>
           <td>${siteChip(card.verdict, card.website)}</td>
           <td>${esc(card.phone || '—')}</td>
+          <td>${calledCell(card)}</td>
           <td>${action}</td>
         </tr>`;
       })
       .join('');
     return `<div class="panel table-wrap">
       <h3 class="crm-subhead">Results · ${list.length}</h3>
-      <p class="meta">Site chip is the public homepage read. Queue call adds the prospect, then opens the call desk. It does not dial.</p>
+      <p class="meta">Site chip is the public homepage read. History shows whether we already have the business on file and how the last call went. Queue call adds the prospect, then opens the call desk. It does not dial.</p>
       <table class="crm-table">
-        <thead><tr><th>Business</th><th>Site</th><th>Phone</th><th></th></tr></thead>
+        <thead><tr><th>Business</th><th>Site</th><th>Phone</th><th>History</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -789,7 +812,12 @@
       const morningBtn = $('finder-morning');
       if (morningBtn) {
         morningBtn.onclick = async () => {
-          if (!window.confirm('Run the morning Places batch now? Cards stay in review — nothing is dialed or added as a prospect.')) return;
+          const ok = await crm().confirmDialog({
+            title: 'Run the morning Places batch now?',
+            body: '<p>Cards stay in review. Nothing is dialed or added as a prospect.</p>',
+            confirmLabel: 'Run batch',
+          });
+          if (!ok) return;
           morningBtn.disabled = true;
           try {
             const result = await crm().api(null, {action: 'finderMorningRun', sendEmail: true});
