@@ -1211,6 +1211,7 @@
   }
 }
 
+.crm-app input[type="password"],
 .crm-app input[type="tel"],
 .crm-app input[type="url"],
 .crm-app input[type="number"],
