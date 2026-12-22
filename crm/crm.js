@@ -12,9 +12,45 @@
   const API_PROXY = '/api/solutions-crm';
   const API_BRIDGE = 'https://stripe.bonsaios.app/solutions-crm';
 
+  /** Each section has its own folder (crm/<slug>/index.html, built by scripts/build-crm-sections.mjs). */
+  const VIEW_SLUGS = {
+    today: 'today',
+    contacts: 'customers',
+    calendar: 'consultations',
+    consult: 'meeting-room',
+    pipeline: 'pipeline',
+    deals: 'scopes',
+    activity: 'activity',
+    outreach: 'call-desk',
+    calls: 'calls',
+    finder: 'finder',
+    payments: 'payments',
+    people: 'people',
+    me: 'me',
+    data: 'data',
+  };
+  const SLUG_VIEWS = Object.fromEntries(Object.entries(VIEW_SLUGS).map(([name, slug]) => [slug, name]));
+
+  /** Path of the CRM root on this host: /crm/ on solutions.bonsaios.app, /solutions/crm/ on the merch store. */
+  function crmRootPath() {
+    const path = location.pathname;
+    const at = path.lastIndexOf('/crm/');
+    if (at >= 0) return path.slice(0, at + 5);
+    if (path.endsWith('/crm')) return path + '/';
+    return path.replace(/[^/]*$/, '');
+  }
+
+  function viewFromLocation() {
+    const rest = location.pathname.slice(crmRootPath().length);
+    const slug = rest.split('/')[0];
+    return SLUG_VIEWS[slug] || '';
+  }
+
   let token = '';
   let actor = null;
-  let view = 'today';
+  let view = viewFromLocation() || 'today';
+  let navFromHistory = false;
+  let urlSynced = false;
   let bundle = {
     contacts: [],
     deals: [],
@@ -232,10 +268,30 @@
     }
   }
 
-  function showView(name) {
+  function syncViewUrl(name, replace) {
+    const slug = VIEW_SLUGS[name];
+    if (!slug) return;
+    const target = `${crmRootPath()}${slug}/`;
+    const first = !urlSynced;
+    urlSynced = true;
+    if (location.pathname === target) return;
+    const keepQuery = first || viewFromLocation() === name;
+    const url = target + (keepQuery ? location.search : '') + location.hash;
+    try {
+      if (replace || first || navFromHistory) history.replaceState({crmView: name}, '', url);
+      else history.pushState({crmView: name}, '', url);
+    } catch (_) {}
+  }
+
+  function showView(name, opts = {}) {
     const btn = document.querySelector(`.crm-nav .nav-btn[data-view="${name}"]`);
-    if (btn && btn.hidden) name = 'today';
+    let replace = Boolean(opts.replace);
+    if (btn && btn.hidden) {
+      name = 'today';
+      replace = true;
+    }
     view = name;
+    if (token) syncViewUrl(name, replace);
     document.querySelectorAll('.crm-view').forEach((el) => {
       el.hidden = el.id !== 'view-' + name;
     });
@@ -247,6 +303,8 @@
     });
     const current = document.querySelector(`.crm-nav .nav-btn[data-view="${name}"]`);
     if (current && $('nav-current')) $('nav-current').textContent = current.firstChild.textContent.trim();
+    const label = current ? current.firstChild.textContent.trim() : name === 'consult' ? 'Meeting room' : '';
+    document.title = label ? `${label} · Solutions CRM — T3kNo-Logic` : 'Solutions CRM — T3kNo-Logic';
     if (name === 'pipeline') renderPipeline();
     if (name === 'contacts') renderContacts();
     if (name === 'deals') renderDeals();
@@ -942,6 +1000,15 @@
       <div class="profile-callbar ${callCount(c) ? '' : 'is-fresh'}">
         <strong>${escapeHtml(callLine(c))}</strong>
         ${due ? `<span class="${due <= todayKey() ? 'due-now' : 'meta'}">Follow up ${escapeHtml(shortDate(due))}</span>` : ''}
+        ${
+          canEdit
+            ? `<label class="check-row called-check${c.called ? ' is-on' : ''}"><input type="checkbox" data-profile-called="${escapeHtml(c.id)}"${c.called ? ' checked' : ''} /> Called${
+                c.called && c.calledBy
+                  ? ` <span class="meta">by ${escapeHtml(c.calledBy.name || '')}${c.calledAt ? ` · ${escapeHtml(shortDate(c.calledAt))}` : ''}</span>`
+                  : ''
+              }</label>`
+            : ''
+        }
       </div>
       <div class="drawer-actions profile-actions">
         ${can('calls') && c.phone && !c.doNotCall ? `<button type="button" class="btn btn-primary" data-call-contact="${escapeHtml(c.id)}">Call</button>` : ''}
@@ -1806,8 +1873,8 @@
       setActor(data.actor || {kind: 'operator', role: 'owner', name: 'Operator', email: '', employeeId: ''});
       $('auth-hint').textContent = '';
       if ($('crm-password')) $('crm-password').value = '';
+      view = viewFromLocation() || 'today';
       setAuthed(true);
-      view = 'today';
       await refresh();
       showToast('Signed in');
     } catch (e) {
@@ -1884,6 +1951,8 @@
   function onClick(e) {
     const viewBtn = e.target.closest('[data-view]');
     if (viewBtn && viewBtn.dataset.view) {
+      if (viewBtn.tagName === 'A' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+      e.preventDefault();
       closeNavDrawer();
       showView(viewBtn.dataset.view);
       return;
@@ -2032,6 +2101,24 @@
     applyNav();
 
     document.addEventListener('click', onClick);
+    document.addEventListener('change', (e) => {
+      const box = e.target.closest && e.target.closest('[data-profile-called]');
+      if (!box) return;
+      const contactId = box.dataset.profileCalled;
+      const called = box.checked;
+      box.disabled = true;
+      api(null, {action: 'setCalled', contactId, called})
+        .then(async () => {
+          showToast(called ? 'Marked called' : 'Called mark cleared');
+          await refresh();
+          openContact(contactId);
+        })
+        .catch((err) => {
+          box.checked = !called;
+          box.disabled = false;
+          showToast(String(err.message || err));
+        });
+    });
     $('theme-toggle')?.addEventListener('click', () =>
       applyTheme(getTheme() === 'dark' ? 'light' : 'dark'),
     );
@@ -2059,6 +2146,16 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('nav-drawer').hidden) closeNavDrawer();
+    });
+    window.addEventListener('popstate', () => {
+      if (!token) return;
+      navFromHistory = true;
+      try {
+        closeNavDrawer();
+        showView(viewFromLocation() || 'today');
+      } finally {
+        navFromHistory = false;
+      }
     });
     let customerTimer;
     $('customer-search')?.addEventListener('input', (e) => {

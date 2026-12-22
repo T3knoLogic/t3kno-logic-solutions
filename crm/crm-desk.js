@@ -832,7 +832,7 @@
         const blocked = card.verdict === 'disqualify' || card.verdict === 'refused' || card.status === 'dnc';
         let action = '<span class="meta">Skip</span>';
         if (!blocked && card.status === 'prospect' && card.contactId) {
-          action = `<button type="button" class="btn btn-sm" data-finder-open="${esc(card.contactId)}">Open call desk</button>`;
+          action = `<button type="button" class="btn btn-sm" data-finder-open="${esc(card.contactId)}">Open profile</button>`;
         } else if (!blocked && card.phone) {
           action = `<button type="button" class="btn btn-sm btn-primary" data-finder-queue="${esc(card.id)}">Queue call</button>`;
         } else if (!blocked) {
@@ -849,7 +849,7 @@
       .join('');
     return `<div class="panel table-wrap">
       <h3 class="crm-subhead">Results · ${list.length}</h3>
-      <p class="meta">Site chip is the public homepage read. History shows whether we already have the business on file and how the last call went. Queue call adds the prospect, then opens the call desk. It does not dial.</p>
+      <p class="meta">Site chip is the public homepage read. History shows whether we already have the business on file and how the last call went. Queue call adds the prospect and opens its profile. Open profile goes straight to a business already in the book. Neither one dials.</p>
       <table class="crm-table">
         <thead><tr><th>Business</th><th>Site</th><th>Phone</th><th>History</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
@@ -875,7 +875,7 @@
       ${card.attribution ? `<p class="meta">Listing data: ${esc(card.attribution)}</p>` : ''}
       <div class="hero-ctas">
         ${blocked || card.status === 'prospect' ? '' : `<button type="button" class="btn btn-primary" data-finder-add="${esc(card.id)}">Add prospect</button>`}
-        ${blocked ? '' : card.status === 'prospect' && card.contactId ? `<button type="button" class="btn" data-finder-open="${esc(card.contactId)}">Open call desk</button>` : card.phone ? `<button type="button" class="btn" data-finder-queue="${esc(card.id)}">Queue call</button>` : ''}
+        ${blocked ? '' : card.status === 'prospect' && card.contactId ? `<button type="button" class="btn" data-finder-open="${esc(card.contactId)}">Open profile</button>` : card.phone ? `<button type="button" class="btn" data-finder-queue="${esc(card.id)}">Queue call</button>` : ''}
         ${card.status === 'review' ? `<button type="button" class="btn" data-finder-skip="${esc(card.id)}">Skip</button>` : ''}
         ${card.status !== 'dnc' ? `<button type="button" class="btn btn-ghost" data-finder-dnc="${esc(card.id)}">Do not call</button>` : ''}
       </div>
@@ -1036,10 +1036,7 @@
         btn.onclick = () => queueFinderCard(btn.getAttribute('data-finder-queue')).catch(sayError);
       });
       host.querySelectorAll('[data-finder-open]').forEach((btn) => {
-        btn.onclick = () => {
-          setOutreachFocus(btn.getAttribute('data-finder-open'));
-          crm().showView('outreach');
-        };
+        btn.onclick = () => openFinderProfile(btn.getAttribute('data-finder-open')).catch(sayError);
       });
     } catch (error) {
       host.innerHTML = '';
@@ -1387,13 +1384,25 @@
     }
   }
 
+  /** Finder → that business's own profile (Call, Called, notes, booking) instead of the whole call desk list. */
+  async function openFinderProfile(contactId) {
+    if (!contactId) return;
+    setOutreachFocus(contactId);
+    const known = () => ((crm().getBundle() && crm().getBundle().contacts) || []).some((c) => c.id === contactId);
+    if (!known()) await crm().refresh();
+    if (!known()) {
+      crm().showToast('Profile not found. Clear the search box or check Customers.');
+      return;
+    }
+    crm().openContact(contactId);
+  }
+
   async function queueFinderCard(cardId) {
     const result = await crm().api(null, {action: 'promoteFinder', cardId});
     const contactId = result && result.contact && result.contact.id;
-    if (contactId) setOutreachFocus(contactId);
     crm().showToast('Queued on the call desk. Nothing was dialed.');
     await crm().refresh();
-    crm().showView('outreach');
+    if (contactId) await openFinderProfile(contactId);
   }
 
   function outreachStatus(row, openCall, last) {

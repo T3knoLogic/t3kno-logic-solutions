@@ -880,6 +880,8 @@
   border-radius: 10px;
   padding: 0.42rem 0.75rem;
   color: var(--ink);
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .crm-nav .nav-btn[hidden] {

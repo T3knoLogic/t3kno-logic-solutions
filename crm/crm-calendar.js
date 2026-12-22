@@ -1569,7 +1569,7 @@
       });
       renderCalendar();
     }
-    if (name === 'consult' && !room) crm().showView('calendar');
+    if (name === 'consult' && !room) crm().showView('calendar', {replace: true});
   }
 
   window.T3KNO_CAL = {renderCalendar, onShow, formBook, formSendInfo, openConsult, openRoom, profileSection, handleDeepLink, sayError: say};
