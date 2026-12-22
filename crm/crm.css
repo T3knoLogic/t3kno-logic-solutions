@@ -1067,6 +1067,23 @@
   color: var(--warn, #d4a017);
 }
 
+.called-check {
+  margin-top: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.called-check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  cursor: pointer;
+}
+
+.called-check.is-on {
+  color: var(--warn, #d4a017);
+  font-weight: 600;
+}
+
 /* Profile drawer */
 
 .crm-drawer.is-profile .crm-drawer-inner {

@@ -813,6 +813,10 @@
     const s = contact.callSummary || {};
     const count = Number(s.count) || 0;
     if (contact.doNotCall) return '<span class="status-chip dnc">Do not call</span>';
+    if (!count && contact.called) {
+      const by = contact.calledBy && contact.calledBy.name ? ` by ${contact.calledBy.name}` : '';
+      return `<button type="button" class="link-btn called-chip" data-open-contact="${esc(contact.id)}">Marked called${esc(by)}</button>`;
+    }
     if (!count) return `<button type="button" class="link-btn" data-open-contact="${esc(contact.id)}">On file · not called</button>`;
     const label = (DISPOSITIONS.find(([id]) => id === s.lastDisposition) || [null, s.lastDisposition || 'Logged'])[1];
     const when = s.lastAt ? new Date(s.lastAt).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) : '';
@@ -1452,6 +1456,8 @@
         if (outreachFilter === 'ready') return Boolean(item.row.eligibleNow) && item.status.id !== 'dnc';
         if (outreachFilter === 'working') return item.status.id === 'working';
         if (outreachFilter === 'starred') return item.starred;
+        if (outreachFilter === 'notcalled') return !item.row.called;
+        if (outreachFilter === 'called') return Boolean(item.row.called);
         if (outreachFilter === 'open') return !['dnc', 'closed', 'booked'].includes(item.status.id);
         return true;
       });
@@ -1467,6 +1473,7 @@
         fresh: enriched.filter((item) => item.status.id === 'new').length,
         working: enriched.filter((item) => item.status.id === 'working').length,
         booked: enriched.filter((item) => item.status.id === 'booked').length,
+        called: enriched.filter((item) => item.row.called).length,
       };
       const waiting = cards.filter(
         (card) =>
@@ -1482,6 +1489,7 @@
           <div class="crm-stat"><span>New</span><strong>${counts.fresh}</strong></div>
           <div class="crm-stat"><span>Working</span><strong>${counts.working}</strong></div>
           <div class="crm-stat"><span>Discovery booked</span><strong>${counts.booked}</strong></div>
+          <div class="crm-stat"><span>Called</span><strong>${counts.called}</strong></div>
         </div>
         <div class="call-desk">
           <div class="panel desk-card">
@@ -1492,6 +1500,8 @@
                   ['open', 'Open'],
                   ['ready', 'Ready now'],
                   ['working', 'Working'],
+                  ['notcalled', 'Not called'],
+                  ['called', 'Called'],
                   ['starred', 'Starred'],
                   ['all', 'All'],
                 ]
@@ -1502,10 +1512,10 @@
                   .join('')}
               </div>
             </div>
-            <p class="meta">${visible.length} showing · ${enriched.length} in the book. Star a promising one. Call stays manual.</p>
+            <p class="meta">${visible.length} showing · ${enriched.length} in the book. Star a promising one. Call stays manual. Tick Called after you call a business.</p>
             <div class="table-wrap">
               <table class="crm-table outreach-table">
-                <thead><tr><th></th><th>Business</th><th>Phone</th><th>Site</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th></th><th>Business</th><th>Phone</th><th>Site</th><th>Status</th><th>Called</th><th></th></tr></thead>
                 <tbody>
                   ${
                     visible
@@ -1517,10 +1527,11 @@
                           <td>${esc(item.row.phone || '—')}</td>
                           <td>${siteChip(item.card && item.card.verdict, (item.card && item.card.website) || item.row.website)}</td>
                           <td><span class="status-chip ${esc(item.status.id)}">${esc(item.status.label)}</span></td>
+                          <td>${calledBox(item.row)}</td>
                           <td><button type="button" class="btn btn-sm btn-primary" data-desk-dial="${esc(item.row.contactId)}">Call</button></td>
                         </tr>`;
                       })
-                      .join('') || '<tr><td colspan="6"><p class="meta">No numbers in this filter. Queue a Finder card — that adds the prospect and does not dial.</p></td></tr>'
+                      .join('') || '<tr><td colspan="7"><p class="meta">No numbers in this filter. Queue a Finder card — that adds the prospect and does not dial.</p></td></tr>'
                   }
                 </tbody>
               </table>
@@ -1585,9 +1596,27 @@
           renderOutreach();
         };
       });
+      host.querySelectorAll('[data-called]').forEach((box) => {
+        box.onclick = (event) => event.stopPropagation();
+        box.onchange = async () => {
+          const contactId = box.getAttribute('data-called');
+          const called = box.checked;
+          box.disabled = true;
+          try {
+            await crm().api(null, {action: 'setCalled', contactId, called});
+            crm().showToast(called ? 'Marked called' : 'Called mark cleared');
+            setOutreachFocus(contactId);
+            await renderOutreach();
+          } catch (error) {
+            box.checked = !called;
+            box.disabled = false;
+            sayError(error);
+          }
+        };
+      });
       host.querySelectorAll('[data-outreach-row]').forEach((rowEl) => {
         rowEl.onclick = (event) => {
-          if (event.target.closest('button')) return;
+          if (event.target.closest('button, input, label')) return;
           setOutreachFocus(rowEl.getAttribute('data-outreach-row'));
           renderOutreach();
         };
@@ -1661,6 +1690,19 @@
     </div>`;
   }
 
+  function calledWhen(iso) {
+    return iso ? new Date(iso).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) : '';
+  }
+
+  /** Manual "Called" checkbox. Saved on the contact by setCalled; the dial button never ticks it. */
+  function calledBox(row, withDetail) {
+    const on = Boolean(row.called);
+    const detail = on && withDetail ? [row.calledBy, calledWhen(row.calledAt)].filter(Boolean).join(' · ') : '';
+    return `<label class="check-row called-check${on ? ' is-on' : ''}" title="${on ? 'Already called' : 'Tick after you call this business'}">
+      <input type="checkbox" data-called="${esc(row.contactId)}"${on ? ' checked' : ''} /> Called${detail ? ` <span class="meta">${esc(detail)}</span>` : ''}
+    </label>`;
+  }
+
   function outreachSheet(item, openCall) {
     const row = item.row;
     const card = item.card;
@@ -1698,6 +1740,7 @@
       <p class="meta">${esc(nextStepCopy(item.status.id))}</p>
       <div class="hero-ctas">
         <button type="button" class="btn btn-primary" data-desk-dial="${esc(row.contactId)}" ${blocked || row.doNotCall ? 'disabled' : ''}>Call</button>
+        ${calledBox(row, true)}
       </div>
       ${
         blocked

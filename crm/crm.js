@@ -1060,7 +1060,9 @@
                   const label =
                     a.type === 'call'
                       ? `Call · ${CALL_LABELS[a.meta && a.meta.status === 'open' ? 'open' : a.meta && a.meta.disposition] || 'logged'}`
-                      : a.type.replaceAll('_', ' ');
+                      : a.type === 'called_mark'
+                        ? 'Called'
+                        : a.type.replaceAll('_', ' ');
                   return `<div class="profile-history-row"><span class="activity-type">${escapeHtml(label)}</span><span>${escapeHtml(a.body)}</span><span class="activity-when">${escapeHtml(shortDate(a.createdAt))}</span></div>`;
                 })
                 .join('')}</div>`
