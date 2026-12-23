@@ -2599,3 +2599,15 @@ body.bridge {
 .fx-scan {
   display: none;
 }
+
+.is-spotlit {
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.45);
+  animation: spotlit-pulse 1.6s ease-in-out 3;
+}
+
+@keyframes spotlit-pulse {
+  50% {
+    box-shadow: 0 0 0 10px rgba(13, 148, 136, 0.15);
+  }
+}
+

@@ -1252,6 +1252,20 @@
 
     if (opsEnabled() && location.hash === '#ops') switchTab('ops');
     else switchTab('catalog');
+
+    // Email links land people on the right step: ?start=call | sprint | consult
+    const start = new URLSearchParams(location.search).get('start');
+    if (start) track('EmailStart', { start });
+    if (start === 'call') openBook();
+    else if (start === 'sprint') document.getElementById('cta-sprint')?.click();
+    else if (start === 'consult') {
+      const btn = document.getElementById('cta-discovery-packages') || document.getElementById('cta-discovery-hero');
+      if (btn) {
+        btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        btn.classList.add('is-spotlit');
+        setTimeout(() => btn.focus({ preventScroll: true }), 600);
+      }
+    }
   }
 
   if (document.readyState === 'loading') {
