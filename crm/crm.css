@@ -126,6 +126,46 @@
   margin: 0;
 }
 
+.email-desk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1.25rem;
+}
+
+.email-desk h4 {
+  margin: 0 0 0.35rem;
+}
+
+.email-desk-list {
+  margin: 0.4rem 0 0.75rem;
+  padding-left: 1.1rem;
+}
+
+.linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.batch-item {
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  padding: 0.6rem 0;
+}
+
+.batch-item input[type='text'],
+.batch-item textarea {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+
+#batch-host > .btn {
+  margin-top: 0.6rem;
+}
+
 .pipeline-board {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

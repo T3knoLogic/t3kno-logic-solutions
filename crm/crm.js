@@ -1019,9 +1019,27 @@
         ${canEdit && !c.emailOptOut ? `<button type="button" class="btn btn-ghost" data-send-info="${escapeHtml(c.id)}">Send info email</button>` : ''}
         ${canEdit && !c.emailOptOut && !c.doNotCall ? `<button type="button" class="btn btn-ghost" data-first-touch="${escapeHtml(c.id)}">First-touch email</button>` : ''}
         ${canEdit ? `<button type="button" class="btn btn-primary" data-sprint-deposit="${escapeHtml(c.id)}">Send $750 sprint deposit</button>` : ''}
+        ${
+          canEdit && c.nurture?.status === 'active'
+            ? `<button type="button" class="btn btn-ghost" data-nurture-stop="${escapeHtml(c.id)}">Stop follow-up emails</button>`
+            : canEdit && c.email && !c.emailOptOut && !c.doNotCall && c.nurture?.status !== 'completed'
+              ? `<button type="button" class="btn btn-ghost" data-nurture-start="${escapeHtml(c.id)}" title="Only for leads who replied, asked for info, or talked with you">Start follow-up emails</button>`
+              : ''
+        }
         ${canEdit ? `<button type="button" class="btn" data-new-deal-for="${escapeHtml(c.id)}">New scope</button>` : ''}
         <button type="button" class="btn" data-add-note-contact="${escapeHtml(c.id)}">Add note</button>
       </div>
+      ${
+        c.nurture
+          ? `<p class="meta">Sprint follow-up emails: ${
+              c.nurture.status === 'active'
+                ? `email ${c.nurture.step + 1} of 3 goes out ${escapeHtml(shortDate(c.nurture.nextAt))}${c.nurture.lastError ? ' · last try failed, will retry' : ''}`
+                : c.nurture.status === 'completed'
+                  ? 'all 3 sent'
+                  : `stopped (${escapeHtml(String(c.nurture.stopReason || '').replace(/_/g, ' '))})`
+            }</p>`
+          : ''
+      }
 
       ${window.T3KNO_CAL ? window.T3KNO_CAL.profileSection(c.id) : ''}
 

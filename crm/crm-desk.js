@@ -365,6 +365,36 @@
       openFirstTouch(touch.getAttribute('data-first-touch'));
       return;
     }
+    if (event.target.closest('[data-batch-load]')) {
+      loadBatch();
+      return;
+    }
+    if (event.target.closest('[data-batch-send]')) {
+      sendBatch();
+      return;
+    }
+    const nurtureOn = event.target.closest('[data-nurture-start], [data-nurture-stop]');
+    if (nurtureOn) {
+      const start = nurtureOn.hasAttribute('data-nurture-start');
+      setNurtureEnrollment(nurtureOn.getAttribute(start ? 'data-nurture-start' : 'data-nurture-stop'), start);
+      return;
+    }
+    const pause = event.target.closest('[data-nurture-pause]');
+    if (pause) {
+      crm()
+        .api(null, {action: 'setNurturePaused', paused: pause.getAttribute('data-nurture-pause') === '1'})
+        .then((n) => {
+          crm().showToast(n.paused ? 'All follow-up emails paused.' : 'Follow-up emails resumed.');
+          renderToday();
+        })
+        .catch(sayOffer);
+      return;
+    }
+    const openC = event.target.closest('[data-open-contact]');
+    if (openC) {
+      crm().openContact(openC.getAttribute('data-open-contact'));
+      return;
+    }
     const info = event.target.closest('[data-pb-info]');
     if (info && window.T3KNO_CAL) {
       const tags = tagsFor(info.getAttribute('data-contact'));
@@ -394,6 +424,7 @@
     first_touch_daily_cap: 'The team hit today’s first-touch email cap. Send the rest tomorrow.',
     first_touch_incomplete: 'Add a subject and a real message before sending.',
     customer_email_required: 'Add an email address first.',
+    first_touch_batch_empty: 'Tick at least one draft.',
   };
 
   function sayOffer(error) {
@@ -521,15 +552,157 @@
       </div>`;
   }
 
+  const NURTURE_STOPS = {
+    unsubscribed: 'unsubscribed',
+    do_not_contact: 'marked do not contact',
+    booked: 'booked a call',
+    deal_closed: 'deal closed',
+    paid: 'paid',
+    manual: 'stopped by staff',
+    no_email: 'no email',
+  };
+
+  function shortWhen(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+  }
+
+  function emailDeskHtml(n, isOwner) {
+    if (!n) return '';
+    const blockers = [
+      !n.configured ? 'listmonk is not connected on the bridge' : '',
+      !n.postalReady ? 'the postal address is not set (CAN-SPAM)' : '',
+      n.paused ? `paused${n.pausedBy ? ` by ${n.pausedBy}` : ''}` : '',
+    ].filter(Boolean);
+    const active = (n.active || [])
+      .slice(0, 8)
+      .map(
+        (r) =>
+          `<li><button type="button" class="linkish" data-open-contact="${esc(r.contactId)}">${esc(r.company || r.email)}</button> · email ${r.step + 1} of ${n.steps} · ${esc(shortWhen(r.nextAt))}</li>`,
+      )
+      .join('');
+    const finished = (n.finished || [])
+      .slice(0, 5)
+      .map((r) => `<li>${esc(r.company || r.email)} · ${r.status === 'completed' ? 'all 3 sent' : esc(NURTURE_STOPS[r.stopReason] || r.stopReason || 'stopped')}</li>`)
+      .join('');
+    return `<div class="panel desk-card email-desk">
+        <h3>Email desk</h3>
+        <div class="email-desk-grid">
+          <div>
+            <h4>Morning first-touch batch</h4>
+            <p class="meta">Finder prospects with an email on their own site who have never been emailed. Read each draft, untick any you would not send, then approve. One email per business, through hello@bonsaios.app.</p>
+            <button type="button" class="btn btn-primary" data-batch-load>Load today’s drafts</button>
+            <div id="batch-host"></div>
+          </div>
+          <div>
+            <h4>Sprint follow-up emails</h4>
+            <p class="meta">Warm leads only: anyone who got an info email, or that you added from their profile. Three emails over nine days via listmonk and Brevo, sent on weekdays 9–4 in their time zone. Each one stops by itself when they book, pay, or unsubscribe.</p>
+            <p class="meta">${n.active.length} active · ${n.sentToday}/${n.dailyCap} sent today${blockers.length ? ` · <strong class="due-now">On hold: ${esc(blockers.join('; '))}</strong>` : ''}</p>
+            ${active ? `<ul class="email-desk-list">${active}</ul>` : '<p class="meta">Nobody is in the sequence yet.</p>'}
+            ${finished ? `<details><summary class="meta">Recently finished</summary><ul class="email-desk-list">${finished}</ul></details>` : ''}
+            ${isOwner ? `<button type="button" class="btn btn-ghost btn-sm" data-nurture-pause="${n.paused ? '0' : '1'}">${n.paused ? 'Resume follow-up emails' : 'Pause all follow-up emails'}</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  let batchDrafts = [];
+
+  async function loadBatch() {
+    const host = $('batch-host');
+    if (!host) return;
+    host.innerHTML = '<p class="meta">Drafting…</p>';
+    let r;
+    try {
+      r = await crm().api(null, {action: 'firstTouchBatch'});
+    } catch (error) {
+      host.innerHTML = '';
+      sayOffer(error);
+      return;
+    }
+    batchDrafts = r.drafts || [];
+    if (!r.postalReady) {
+      host.innerHTML = `<p class="due-now">${esc(SPRINT_ERRORS.postal_address_required)}</p>`;
+      return;
+    }
+    if (!batchDrafts.length) {
+      host.innerHTML = `<p class="meta">Nothing to send. ${r.sentToday}/${r.dailyCap} first-touch emails went out today. Run the Finder, or add an email to a prospect’s profile.</p>`;
+      return;
+    }
+    host.innerHTML = `<p class="meta">${batchDrafts.length} drafts${r.waiting > batchDrafts.length ? ` (${r.waiting} waiting; today’s cap leaves room for ${batchDrafts.length})` : ''} · ${r.sentToday}/${r.dailyCap} sent today</p>
+      ${batchDrafts
+        .map(
+          (d, i) => `<div class="batch-item">
+            <label class="batch-head"><input type="checkbox" data-batch-pick="${i}" checked /> <strong>${esc(d.company)}</strong> · ${esc(d.to)}</label>
+            <p class="meta">${esc(d.summary)}${d.dont ? ` · Don’t: ${esc(d.dont)}` : ''}${d.emailSourceUrl ? ` · <a href="${esc(d.emailSourceUrl)}" target="_blank" rel="noopener">where the email was published</a>` : ''}</p>
+            <details><summary class="meta">Read / edit the draft</summary>
+              <input type="text" maxlength="150" data-batch-subject="${i}" value="${esc(d.subject)}" />
+              <textarea rows="9" maxlength="3000" data-batch-body="${i}">${esc(d.body)}</textarea>
+            </details>
+          </div>`,
+        )
+        .join('')}
+      <button type="button" class="btn btn-primary" data-batch-send>Approve &amp; send selected</button>`;
+  }
+
+  async function sendBatch() {
+    const host = $('batch-host');
+    const items = batchDrafts
+      .map((d, i) => {
+        if (!host.querySelector(`[data-batch-pick="${i}"]`)?.checked) return null;
+        return {
+          contactId: d.contactId,
+          to: d.to,
+          subject: host.querySelector(`[data-batch-subject="${i}"]`).value.trim(),
+          body: host.querySelector(`[data-batch-body="${i}"]`).value.trim(),
+        };
+      })
+      .filter(Boolean);
+    if (!items.length) return crm().showToast('Tick at least one draft.');
+    const ok = await crm().confirmDialog({
+      title: `Send ${items.length} first-touch email${items.length === 1 ? '' : 's'}?`,
+      body: `<p>Each goes out once, from you, through hello@bonsaios.app with the postal address and “reply no thanks” line. Replies come to your inbox.</p>`,
+      confirmLabel: `Send ${items.length}`,
+    });
+    if (!ok) return;
+    host.querySelector('[data-batch-send]').disabled = true;
+    host.insertAdjacentHTML('beforeend', '<p class="meta" id="batch-progress">Sending, about one per second…</p>');
+    try {
+      const r = await crm().api(null, {action: 'sendFirstTouchBatch', items});
+      const failed = r.results.filter((x) => !x.ok);
+      crm().showToast(
+        `${r.sent} sent${failed.length ? ` · ${failed.length} not sent (${[...new Set(failed.map((f) => SPRINT_ERRORS[f.error] || f.error))].join('; ')})` : ''}.`,
+      );
+      await crm().refresh();
+      renderToday();
+    } catch (error) {
+      sayOffer(error);
+      renderToday();
+    }
+  }
+
+  async function setNurtureEnrollment(contactId, on) {
+    try {
+      await crm().api(null, {action: on ? 'enrollNurture' : 'stopNurture', contactId, reason: 'manual'});
+      crm().showToast(on ? 'Added. The first follow-up goes out in two days.' : 'Follow-up emails stopped.');
+      await crm().refresh();
+      crm().openContact(contactId);
+    } catch (error) {
+      sayOffer(error);
+    }
+  }
+
   async function renderToday() {
     const host = $('today-body');
     if (!host) return;
     host.innerHTML = '<p class="meta">Loading today…</p>';
     try {
-      const [me, finder, scoreboard] = await Promise.all([
+      const [me, finder, scoreboard, nurture] = await Promise.all([
         crm().api(null, {action: 'me'}),
         crm().can('finder') ? crm().api(null, {action: 'finderList'}).catch(() => ({cards: []})) : Promise.resolve(null),
         crm().can('crm') || crm().can('calls') ? crm().api(null, {action: 'todayScoreboard'}).catch(() => null) : Promise.resolve(null),
+        crm().can('crm') ? crm().api(null, {action: 'nurtureStatus'}).catch(() => null) : Promise.resolve(null),
       ]);
       const waiting = finder ? (finder.cards || []).filter((card) => card.status === 'review').length : 0;
       const callbacks = me.callbacks || [];
@@ -549,6 +722,7 @@
       host.innerHTML = `
         ${dispositionForm(open)}
         ${scoreboardHtml(scoreboard)}
+        ${emailDeskHtml(nurture, role === 'owner')}
         <div class="crm-stats">
           <div class="crm-stat"><span>Eligible now</span><strong>${esc(String(dialer.eligibleNow ?? queue.filter((q) => q.eligibleNow).length))}</strong></div>
           <div class="crm-stat"><span>Dialer queue</span><strong>${queue.length}</strong></div>
@@ -1018,7 +1192,13 @@
       </header>
       <div class="finder-chips">${badge}${ready}</div>
       <p>${esc(card.address || '')}</p>
-      <p class="meta">${esc(card.phone || 'No listing phone')} · ${card.website ? `<a href="${esc(card.website)}" target="_blank" rel="noopener">${esc(card.website)}</a>` : 'No website'}</p>
+      <p class="meta">${esc(card.phone || 'No listing phone')} · ${card.website ? `<a href="${esc(card.website)}" target="_blank" rel="noopener">${esc(card.website)}</a>` : 'No website'}${
+        card.noSolicit
+          ? ' · <strong>Site says no solicitation: do not email</strong>'
+          : card.publishedEmail
+            ? ` · Email on their site: <a href="${esc(card.emailSourceUrl || card.website)}" target="_blank" rel="noopener">${esc(card.publishedEmail)}</a>`
+            : ''
+      }</p>
       ${strategyBlock(card)}
       <p>${esc(card.say || card.summary || '')}</p>
       ${card.dont ? `<p class="meta">${esc(card.dont)}</p>` : ''}

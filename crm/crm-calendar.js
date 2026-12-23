@@ -1434,6 +1434,7 @@
         <div><label>Why they want info</label><select id="si-reason" class="stage-select">${options(reasons, pick)}</select></div>
         <div><label>Follow up on</label><input id="si-follow" type="date" value="${esc(addDays(INFO_FOLLOW_UP_DAYS[pick] || 7))}" /></div>
         <div class="span-2"><label>What they care about (optional, one line in the email)</label><input id="si-focus" maxlength="200" placeholder="e.g. getting more calls from Google" /></div>
+        <label class="check-row span-2"><input type="checkbox" id="si-nurture" checked /> Also send the 3 sprint follow-up emails (days 2, 5 and 9; they stop by themselves if they book, pay, or unsubscribe)</label>
       </div>
       <p class="meta">The email explains what Bonsai Solutions does, how the free discovery call works, and offers a one-reply opt-out. The follow-up date lands on the profile.</p>`,
       async () => {
@@ -1446,8 +1447,11 @@
           reason: $('si-reason').value,
           followUpOn: $('si-follow').value,
           focus: $('si-focus').value.trim(),
+          nurture: $('si-nurture').checked,
         });
-        crm().showToast(r.skipped ? `Email is off on the bridge. Logged; follow up ${r.followUpOn}.` : `Info sent to ${r.to}. Follow up ${r.followUpOn}.`);
+        crm().showToast(
+          `${r.skipped ? `Email is off on the bridge. Logged; follow up ${r.followUpOn}.` : `Info sent to ${r.to}. Follow up ${r.followUpOn}.`}${r.nurture ? ' Follow-up emails start in two days.' : ''}`,
+        );
         return r;
       },
       {submitLabel: 'Send info email'},
