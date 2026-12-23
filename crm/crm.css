@@ -126,6 +126,10 @@
   margin: 0;
 }
 
+.autopilot.is-paused {
+  border-color: #d97706;
+}
+
 .email-desk-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));

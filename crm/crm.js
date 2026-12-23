@@ -1026,9 +1026,16 @@
               ? `<button type="button" class="btn btn-ghost" data-nurture-start="${escapeHtml(c.id)}" title="Only for leads who replied, asked for info, or talked with you">Start follow-up emails</button>`
               : ''
         }
+        ${
+          canEdit && c.email && !c.emailOptOut
+            ? `<button type="button" class="btn btn-ghost" data-replied="${escapeHtml(c.id)}" data-replied-interested="1">Replied: interested</button>
+               <button type="button" class="btn btn-ghost" data-replied="${escapeHtml(c.id)}" data-replied-interested="0">Replied: not interested</button>`
+            : ''
+        }
         ${canEdit ? `<button type="button" class="btn" data-new-deal-for="${escapeHtml(c.id)}">New scope</button>` : ''}
         <button type="button" class="btn" data-add-note-contact="${escapeHtml(c.id)}">Add note</button>
       </div>
+      ${c.emailBounced ? '<p class="meta due-now">Email to this address bounced or its domain cannot receive mail. Fix the address in Edit profile, or call.</p>' : ''}
       ${
         c.nurture
           ? `<p class="meta">Sprint follow-up emails: ${

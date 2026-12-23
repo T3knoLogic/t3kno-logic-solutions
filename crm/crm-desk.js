@@ -390,6 +390,49 @@
         .catch(sayOffer);
       return;
     }
+    const outSet = event.target.closest('[data-outreach-set]');
+    if (outSet) {
+      const [key, val] = outSet.getAttribute('data-outreach-set').split(':');
+      const on = val === '1';
+      (async () => {
+        if (key === 'enabled' && on) {
+          const ok = await crm().confirmDialog({
+            title: 'Turn on outreach autopilot?',
+            body: '<p>It will email new Finder prospects on its own from your name, starting at 5 a day and growing slowly. You can pause it anytime here.</p>',
+            confirmLabel: 'Turn on',
+          });
+          if (!ok) return;
+        }
+        try {
+          await crm().api(null, {action: 'setOutreach', [key]: on});
+          crm().showToast(key === 'enabled' ? (on ? 'Autopilot is on.' : 'Autopilot is off.') : on ? 'Autopilot paused.' : 'Autopilot resumed.');
+          renderToday();
+        } catch (error) {
+          sayOffer(error);
+        }
+      })();
+      return;
+    }
+    const replied = event.target.closest('[data-replied]');
+    if (replied) {
+      const interested = replied.getAttribute('data-replied-interested') === '1';
+      const contactId = replied.getAttribute('data-replied');
+      crm()
+        .api(null, {action: 'markReplied', contactId, interested})
+        .then(async (r) => {
+          crm().showToast(
+            interested
+              ? r.nurture
+                ? 'Logged. Sprint follow-up emails start in two days.'
+                : 'Logged as interested.'
+              : 'Logged. No more email to them.',
+          );
+          await crm().refresh();
+          crm().openContact(contactId);
+        })
+        .catch(sayOffer);
+      return;
+    }
     const openC = event.target.closest('[data-open-contact]');
     if (openC) {
       crm().openContact(openC.getAttribute('data-open-contact'));
@@ -425,6 +468,7 @@
     first_touch_incomplete: 'Add a subject and a real message before sending.',
     customer_email_required: 'Add an email address first.',
     first_touch_batch_empty: 'Tick at least one draft.',
+    email_bounced: 'This address bounced before. Add a corrected email, or call instead.',
   };
 
   function sayOffer(error) {
@@ -607,6 +651,52 @@
       </div>`;
   }
 
+  const DELIVERY_LABELS = {sent: 'sending', delivered: 'delivered', bounced: 'bounced', complained: 'marked spam', suppressed: 'blocked earlier', delivery_delayed: 'delayed', opened: 'delivered'};
+
+  function autopilotHtml(o, isOwner) {
+    if (!o) return '';
+    const h = o.health || {};
+    const pct = (x) => `${((x || 0) * 100).toFixed(1)}%`;
+    let state;
+    if (!o.enabled) state = 'Off';
+    else if (o.paused) state = `Paused: ${o.pauseReason || 'by hand'}`;
+    else if (!o.postalReady) state = 'On hold until the postal address is set on the bridge (CAN-SPAM)';
+    else state = o.sentToday >= o.todaysLimit ? 'Done for today' : 'Running';
+    const recent = (o.recent || [])
+      .slice(0, 8)
+      .map(
+        (r) =>
+          `<li><button type="button" class="linkish" data-open-contact="${esc(r.contactId)}">${esc(r.company || 'Contact')}</button> · ${
+            r.kind === 'first_touch_bump' ? 'nudge' : 'first email'
+          } · ${esc(DELIVERY_LABELS[r.event] || r.event)} · ${esc(shortWhen(r.at))}</li>`,
+      )
+      .join('');
+    const ownerButtons = !isOwner
+      ? ''
+      : !o.enabled
+        ? '<button type="button" class="btn btn-primary btn-sm" data-outreach-set="enabled:1">Turn on autopilot</button>'
+        : `${
+            o.paused
+              ? '<button type="button" class="btn btn-primary btn-sm" data-outreach-set="paused:0">Resume</button>'
+              : '<button type="button" class="btn btn-sm" data-outreach-set="paused:1">Pause</button>'
+          } <button type="button" class="btn btn-ghost btn-sm" data-outreach-set="enabled:0">Turn off</button>`;
+    return `<div class="panel desk-card autopilot${o.paused ? ' is-paused' : ''}">
+        <h3>Outreach autopilot <span class="meta">· ${esc(state)}</span></h3>
+        <p class="meta">Sends the first email to new Finder prospects by itself, then one friendly nudge 4 days later if they have not answered. Plain text from you, one at a time, 9–4 on weekdays in their time zone. It warms up slowly so Gmail and Outlook learn to trust us, and it stops itself if anyone marks us as spam or too many emails bounce.</p>
+        <div class="crm-stats">
+          <div class="crm-stat"><span>Sent today</span><strong>${esc(`${o.sentToday}/${o.todaysLimit}`)}</strong><small class="meta">${o.warmupDay ? `warm-up day ${esc(String(o.warmupDay))}, max ${esc(String(o.dailyMax))}` : `starts at ${esc(String(o.todaysLimit))}/day`}</small></div>
+          <div class="crm-stat"><span>Waiting</span><strong>${esc(String(o.queued))}</strong><small class="meta">${esc(String(o.bumpsDue))} nudges due</small></div>
+          <div class="crm-stat"><span>Delivered (7 days)</span><strong>${esc(`${h.delivered || 0}/${h.sent || 0}`)}</strong></div>
+          <div class="crm-stat"><span>Bounces</span><strong>${esc(pct(h.bounceRate))}</strong><small class="meta">pauses over 3%</small></div>
+          <div class="crm-stat"><span>Spam reports</span><strong>${esc(String(h.complained || 0))}</strong><small class="meta">any one pauses</small></div>
+        </div>
+        ${o.nextSendAt && o.enabled && !o.paused ? `<p class="meta">Next send no earlier than ${esc(shortWhen(o.nextSendAt))}.</p>` : ''}
+        ${recent ? `<details><summary class="meta">Recent autopilot emails</summary><ul class="email-desk-list">${recent}</ul></details>` : ''}
+        <p class="meta">When someone replies, open their profile and click <strong>Replied: interested</strong> (starts the sprint follow-ups) or <strong>Replied: not interested</strong> (no more email). That also cancels their nudge.</p>
+        ${ownerButtons}
+      </div>`;
+  }
+
   let batchDrafts = [];
 
   async function loadBatch() {
@@ -698,11 +788,12 @@
     if (!host) return;
     host.innerHTML = '<p class="meta">Loading today…</p>';
     try {
-      const [me, finder, scoreboard, nurture] = await Promise.all([
+      const [me, finder, scoreboard, nurture, outreach] = await Promise.all([
         crm().api(null, {action: 'me'}),
         crm().can('finder') ? crm().api(null, {action: 'finderList'}).catch(() => ({cards: []})) : Promise.resolve(null),
         crm().can('crm') || crm().can('calls') ? crm().api(null, {action: 'todayScoreboard'}).catch(() => null) : Promise.resolve(null),
         crm().can('crm') ? crm().api(null, {action: 'nurtureStatus'}).catch(() => null) : Promise.resolve(null),
+        crm().can('crm') ? crm().api(null, {action: 'outreachStatus'}).catch(() => null) : Promise.resolve(null),
       ]);
       const waiting = finder ? (finder.cards || []).filter((card) => card.status === 'review').length : 0;
       const callbacks = me.callbacks || [];
@@ -722,6 +813,7 @@
       host.innerHTML = `
         ${dispositionForm(open)}
         ${scoreboardHtml(scoreboard)}
+        ${autopilotHtml(outreach, role === 'owner')}
         ${emailDeskHtml(nurture, role === 'owner')}
         <div class="crm-stats">
           <div class="crm-stat"><span>Eligible now</span><strong>${esc(String(dialer.eligibleNow ?? queue.filter((q) => q.eligibleNow).length))}</strong></div>
