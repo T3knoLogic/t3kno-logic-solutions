@@ -1017,6 +1017,8 @@
         ${canEdit ? `<button type="button" class="btn" data-book-consult="${escapeHtml(c.id)}">Book consultation</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-book-discovery="${escapeHtml(c.id)}">Book free discovery call</button>` : ''}
         ${canEdit && !c.emailOptOut ? `<button type="button" class="btn btn-ghost" data-send-info="${escapeHtml(c.id)}">Send info email</button>` : ''}
+        ${canEdit && !c.emailOptOut && !c.doNotCall ? `<button type="button" class="btn btn-ghost" data-first-touch="${escapeHtml(c.id)}">First-touch email</button>` : ''}
+        ${canEdit ? `<button type="button" class="btn btn-primary" data-sprint-deposit="${escapeHtml(c.id)}">Send $750 sprint deposit</button>` : ''}
         ${canEdit ? `<button type="button" class="btn" data-new-deal-for="${escapeHtml(c.id)}">New scope</button>` : ''}
         <button type="button" class="btn" data-add-note-contact="${escapeHtml(c.id)}">Add note</button>
       </div>

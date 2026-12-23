@@ -1201,6 +1201,11 @@
     const openBook = () => openBookModal(cart.size ? selectedServices() : null);
     document.getElementById('cta-book')?.addEventListener('click', openBook);
     document.getElementById('cta-book-hero')?.addEventListener('click', openBook);
+    document.getElementById('cta-sprint')?.addEventListener('click', () => {
+      const sprint = SERVICES().find((svc) => svc.id === 'sprint-72h');
+      track('SprintClaim', {});
+      openBookModal(sprint ? [sprint] : null);
+    });
     document.getElementById('cta-discovery')?.addEventListener('click', () => startDiscoveryCheckout('header'));
     document.getElementById('cta-discovery-mobile')?.addEventListener('click', () => startDiscoveryCheckout('mobile'));
     document.getElementById('cta-discovery-hero')?.addEventListener('click', () => startDiscoveryCheckout('hero'));

@@ -113,6 +113,19 @@
   letter-spacing: -0.02em;
 }
 
+.crm-stat small {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.scoreboard h3 {
+  margin: 0 0 0.6rem;
+}
+
+.scoreboard .crm-stats {
+  margin: 0;
+}
+
 .pipeline-board {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

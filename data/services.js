@@ -264,10 +264,21 @@ window.T3KNO_SOLUTIONS.SERVICES = [
 
   /* —— AI & automation —— */
   {
+    id: 'sprint-72h',
+    cat: 'ai',
+    title: '72-Hour Setup Sprint',
+    summary: 'Branded web workspace + 2 ready-made AI assistants, live in 3 days. $750 deposit books a spot.',
+    desc: 'Fixed-price intro offer, 2 spots per week. Includes a branded BonsaiOS web workspace, up to 2 pre-configured AI assistants for repetitive work, live launch, and a 30-minute recorded walkthrough. Clock starts when the deposit clears and brand assets arrive. Not included: smart contracts, token launches, complex backend databases, app store submissions, ongoing content management.',
+    price: 1500,
+    time: '3 Days',
+    auto: true,
+    related: [R.bonsai],
+  },
+  {
     id: 'ai-1',
     cat: 'ai',
     title: 'Custom AI agents',
-    summary: 'Always-on assistants for social, ops, or analytics — with human kill switches.',
+    summary: 'Always-on agents built from scratch for social, ops, or analytics — with human kill switches.',
     desc: 'ElizaOS (or equivalent) agent deploy on continuous hosts: plugins, memory, policy gates, no unsupervised spend.',
     price: 3200,
     time: '6 Days',

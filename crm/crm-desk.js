@@ -355,6 +355,16 @@
       window.T3KNO_CAL.formBook({contactId, kind: book.getAttribute('data-pb-book'), superpower: tagsFor(contactId).superpower});
       return;
     }
+    const sprint = event.target.closest('[data-sprint-deposit]');
+    if (sprint) {
+      sendSprintDeposit(sprint.getAttribute('data-sprint-deposit'));
+      return;
+    }
+    const touch = event.target.closest('[data-first-touch]');
+    if (touch) {
+      openFirstTouch(touch.getAttribute('data-first-touch'));
+      return;
+    }
     const info = event.target.closest('[data-pb-info]');
     if (info && window.T3KNO_CAL) {
       const tags = tagsFor(info.getAttribute('data-contact'));
@@ -373,14 +383,153 @@
     }
   });
 
+  const SPRINT_ERRORS = {
+    contact_email_required: 'Add the business email to the profile first. Stripe sends the receipt there.',
+    sprint_deposit_already_paid: 'This business already paid the sprint deposit. Check Payments.',
+    sprint_week_full: 'Both sprint spots are booked this week. Offer next week, or the owner can override.',
+    postal_address_required: 'Email is locked until the business postal address is set on the bridge (CAN-SPAM).',
+    email_opted_out: 'This business asked for no emails.',
+    do_not_contact: 'This business is marked do not call. Do not email them either.',
+    first_touch_already_sent: 'A first-touch email already went to this business. Follow up by phone instead.',
+    first_touch_daily_cap: 'The team hit today’s first-touch email cap. Send the rest tomorrow.',
+    first_touch_incomplete: 'Add a subject and a real message before sending.',
+    customer_email_required: 'Add an email address first.',
+  };
+
+  function sayOffer(error) {
+    const msg = String(error && error.message ? error.message : error || '');
+    if (SPRINT_ERRORS[msg]) crm().showToast(SPRINT_ERRORS[msg]);
+    else sayError(error);
+  }
+
+  function contactById(contactId) {
+    return ((crm().getBundle() && crm().getBundle().contacts) || []).find((c) => c.id === contactId) || null;
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function sendSprintDeposit(contactId, override = false) {
+    const c = contactById(contactId);
+    if (!c) return;
+    if (!c.email) {
+      crm().showToast(SPRINT_ERRORS.contact_email_required);
+      return;
+    }
+    const ok = await crm().confirmDialog({
+      title: 'Send the $750 sprint deposit link?',
+      sub: `${c.company || c.name} · 72-Hour Setup Sprint · $1,500 flat`,
+      body: `<p>This emails a Stripe checkout link for the <strong>$750 deposit</strong> to <strong>${esc(c.email)}</strong> and adds a sprint scope with the $750 balance due at handoff.</p>
+        <p class="meta">Send it only after they said yes on the call. The 72-hour clock starts when the deposit clears and their logo and brand assets arrive.</p>`,
+      confirmLabel: 'Send deposit link',
+    });
+    if (!ok) return;
+    try {
+      const r = await crm().api(null, {action: 'startSprintDeposit', contactId, override});
+      const copied = await copyText(r.checkoutUrl);
+      crm().showToast(
+        r.reused
+          ? `Deposit link already sent today${copied ? ' · copied again' : ''}.`
+          : `${r.mail && r.mail.skipped ? 'Email is off on the bridge; link created' : `Deposit link emailed to ${c.email}`}${copied ? ' · link copied' : ''}.`,
+      );
+      await crm().refresh();
+      crm().openContact(contactId);
+    } catch (error) {
+      if (String(error && error.message) === 'sprint_week_full' && crm().getActor()?.role === 'owner') {
+        const force = await crm().confirmDialog({
+          title: 'Both sprint spots are booked this week',
+          body: '<p>Taking a third sprint risks the 72-hour promise. Override only if delivery has room.</p>',
+          confirmLabel: 'Override and send',
+          danger: true,
+        });
+        if (force) return sendSprintDeposit(contactId, true);
+        return;
+      }
+      sayOffer(error);
+    }
+  }
+
+  async function openFirstTouch(contactId) {
+    let draft;
+    try {
+      draft = await crm().api(null, {action: 'previewFirstTouch', contactId});
+    } catch (error) {
+      sayOffer(error);
+      return;
+    }
+    if (draft.optedOut) return crm().showToast(SPRINT_ERRORS.email_opted_out);
+    if (draft.doNotContact) return crm().showToast(SPRINT_ERRORS.do_not_contact);
+    if (draft.alreadySentAt) return crm().showToast(SPRINT_ERRORS.first_touch_already_sent);
+    const read = draft.finderRead;
+    crm().openForm(
+      'First-touch email',
+      `One email per business · ${draft.sentToday}/${draft.dailyCap} sent by the team today`,
+      `${draft.postalReady ? '' : `<p class="due-now">${esc(SPRINT_ERRORS.postal_address_required)}</p>`}
+      ${read ? `<p class="meta"><strong>Finder read:</strong> ${esc(read.summary)}${read.dont ? ` <br /><strong>Don’t:</strong> ${esc(read.dont)}` : ''}</p>` : ''}
+      <div class="form-grid">
+        <div><label>To *</label><input id="ft-to" type="email" value="${esc(draft.to)}" placeholder="owner@business.com (from their contact page)" /></div>
+        <div><label>Subject *</label><input id="ft-subject" type="text" maxlength="150" value="${esc(draft.subject)}" /></div>
+        <div><label>Message * (read it, make it yours)</label><textarea id="ft-body" rows="12" maxlength="3000">${esc(draft.body)}</textarea></div>
+      </div>
+      <p class="meta">Added under your message, every time:<br />${esc(draft.footer).replace(/\n/g, '<br />')}</p>
+      <p class="meta">If they reply “no thanks”, open Edit profile and tick “No info / follow-up emails”.</p>`,
+      async () => {
+        let r;
+        try {
+          if (!draft.postalReady) throw new Error('postal_address_required');
+          r = await crm().api(null, {
+            action: 'sendFirstTouch',
+            contactId,
+            to: $('ft-to').value.trim(),
+            subject: $('ft-subject').value.trim(),
+            body: $('ft-body').value.trim(),
+          });
+        } catch (error) {
+          const msg = String(error && error.message ? error.message : error || '');
+          throw new Error(SPRINT_ERRORS[msg] || msg);
+        }
+        crm().showToast(r.skipped ? 'Email is off on the bridge. Logged only.' : `Sent to ${r.to}. Follow-up set for 3 days.`);
+        return r;
+      },
+      {submitLabel: 'Send email', wide: true, after: () => crm().openContact(contactId)},
+    );
+    if (!draft.postalReady) $('form-submit').disabled = true;
+  }
+
+  function scoreboardHtml(sb) {
+    if (!sb) return '';
+    const stat = (label, value, hint = '') =>
+      `<div class="crm-stat"><span>${esc(label)}</span><strong>${esc(String(value))}</strong>${hint ? `<small class="meta">${esc(hint)}</small>` : ''}</div>`;
+    return `<div class="panel desk-card scoreboard">
+        <h3>Today’s scoreboard <span class="meta">· ${esc(sb.day)} Pacific</span></h3>
+        <div class="crm-stats">
+          ${stat('Calls logged', sb.calls)}
+          ${stat('Marked called', sb.calledMarks)}
+          ${stat('Discovery booked', sb.discoveryBooked)}
+          ${stat('Strategy booked', sb.strategyBooked)}
+          ${stat('First-touch emails', sb.firstTouchSent)}
+          ${stat('Deposit links sent', sb.depositLinksSent)}
+          ${stat('Deposits paid', sb.depositsPaid, sb.depositsPaidCents ? moneyCents(sb.depositsPaidCents) : '')}
+          ${stat('Sprint spots this week', `${sb.sprint.booked}/${sb.sprint.cap}`)}
+        </div>
+      </div>`;
+  }
+
   async function renderToday() {
     const host = $('today-body');
     if (!host) return;
     host.innerHTML = '<p class="meta">Loading today…</p>';
     try {
-      const [me, finder] = await Promise.all([
+      const [me, finder, scoreboard] = await Promise.all([
         crm().api(null, {action: 'me'}),
         crm().can('finder') ? crm().api(null, {action: 'finderList'}).catch(() => ({cards: []})) : Promise.resolve(null),
+        crm().can('crm') || crm().can('calls') ? crm().api(null, {action: 'todayScoreboard'}).catch(() => null) : Promise.resolve(null),
       ]);
       const waiting = finder ? (finder.cards || []).filter((card) => card.status === 'review').length : 0;
       const callbacks = me.callbacks || [];
@@ -399,6 +548,7 @@
       const isOwner = role === 'owner';
       host.innerHTML = `
         ${dispositionForm(open)}
+        ${scoreboardHtml(scoreboard)}
         <div class="crm-stats">
           <div class="crm-stat"><span>Eligible now</span><strong>${esc(String(dialer.eligibleNow ?? queue.filter((q) => q.eligibleNow).length))}</strong></div>
           <div class="crm-stat"><span>Dialer queue</span><strong>${queue.length}</strong></div>
@@ -832,7 +982,7 @@
         const blocked = card.verdict === 'disqualify' || card.verdict === 'refused' || card.status === 'dnc';
         let action = '<span class="meta">Skip</span>';
         if (!blocked && card.status === 'prospect' && card.contactId) {
-          action = `<button type="button" class="btn btn-sm" data-finder-open="${esc(card.contactId)}">Open profile</button>`;
+          action = `<button type="button" class="btn btn-sm" data-finder-open="${esc(card.contactId)}">Open profile</button> <button type="button" class="btn btn-sm btn-ghost" data-first-touch="${esc(card.contactId)}">Draft email</button>`;
         } else if (!blocked && card.phone) {
           action = `<button type="button" class="btn btn-sm btn-primary" data-finder-queue="${esc(card.id)}">Queue call</button>`;
         } else if (!blocked) {
@@ -849,7 +999,7 @@
       .join('');
     return `<div class="panel table-wrap">
       <h3 class="crm-subhead">Results · ${list.length}</h3>
-      <p class="meta">Site chip is the public homepage read. History shows whether we already have the business on file and how the last call went. Queue call adds the prospect and opens its profile. Open profile goes straight to a business already in the book. Neither one dials.</p>
+      <p class="meta">Site chip is the public homepage read. History shows whether we already have the business on file and how the last call went. Queue call adds the prospect and opens its profile. Open profile goes straight to a business already in the book. Neither one dials. Draft email opens a reviewed first-touch note you edit and send yourself.</p>
       <table class="crm-table">
         <thead><tr><th>Business</th><th>Site</th><th>Phone</th><th>History</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
@@ -875,7 +1025,7 @@
       ${card.attribution ? `<p class="meta">Listing data: ${esc(card.attribution)}</p>` : ''}
       <div class="hero-ctas">
         ${blocked || card.status === 'prospect' ? '' : `<button type="button" class="btn btn-primary" data-finder-add="${esc(card.id)}">Add prospect</button>`}
-        ${blocked ? '' : card.status === 'prospect' && card.contactId ? `<button type="button" class="btn" data-finder-open="${esc(card.contactId)}">Open profile</button>` : card.phone ? `<button type="button" class="btn" data-finder-queue="${esc(card.id)}">Queue call</button>` : ''}
+        ${blocked ? '' : card.status === 'prospect' && card.contactId ? `<button type="button" class="btn" data-finder-open="${esc(card.contactId)}">Open profile</button><button type="button" class="btn btn-ghost" data-first-touch="${esc(card.contactId)}">Draft email</button>` : card.phone ? `<button type="button" class="btn" data-finder-queue="${esc(card.id)}">Queue call</button>` : ''}
         ${card.status === 'review' ? `<button type="button" class="btn" data-finder-skip="${esc(card.id)}">Skip</button>` : ''}
         ${card.status !== 'dnc' ? `<button type="button" class="btn btn-ghost" data-finder-dnc="${esc(card.id)}">Do not call</button>` : ''}
       </div>
