@@ -46,7 +46,7 @@
   }
 
   function contactEmail() {
-    return cfg().CONTACT_EMAIL || 't3k@t3kno-logic.xyz';
+    return cfg().CONTACT_EMAIL || 'hello@bonsaios.app';
   }
   function contactPhone() {
     return cfg().CONTACT_PHONE || '+19092765764';
@@ -803,7 +803,7 @@
       return;
     }
     e.preventDefault();
-    showToast('Stripe checkout is temporarily unavailable — email t3k@t3kno-logic.xyz or try again shortly.');
+    showToast('Stripe checkout is temporarily unavailable — email hello@bonsaios.app or try again shortly.');
   }
 
   /** Primary sales CTA — open Stripe discovery without requiring the book modal first. */
@@ -811,7 +811,7 @@
     track('DiscoveryCtaClick', { source: source || 'unknown' });
     const url = buildStripeDepositUrl();
     if (!url) {
-      showToast('Checkout unavailable — email t3k@t3kno-logic.xyz');
+      showToast('Checkout unavailable — email hello@bonsaios.app');
       return;
     }
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -936,7 +936,7 @@
         showToast(
           lead.delivered
             ? 'Brief sent to the desk. Ready for the $250 strategy consultation? The pay link is below.'
-            : 'Brief received. The $250 strategy consultation pay link is below — also email t3k@t3kno-logic.xyz if you want a copy on file.',
+            : 'Brief received. The $250 strategy consultation pay link is below — also email hello@bonsaios.app if you want a copy on file.',
         );
         track(lead.via === 'formspree' ? 'BriefFormspree' : 'BriefApi');
         return;

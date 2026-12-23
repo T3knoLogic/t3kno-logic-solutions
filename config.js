@@ -4,7 +4,7 @@
  */
 window.T3KNO_CONFIG = Object.assign(
   {
-    CONTACT_EMAIL: 't3k@t3kno-logic.xyz',
+    CONTACT_EMAIL: 'hello@bonsaios.app',
     CONTACT_PHONE: '+19092765764',
     CONTACT_PHONE_DISPLAY: '(909) 276-5764',
 
